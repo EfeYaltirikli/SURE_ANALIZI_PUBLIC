@@ -1,19 +1,22 @@
 Option Explicit
 
-' SURE ANALIZI 2.0.1 (makrolu Excel)   created by EYALTIRIKLI
+' SURE ANALIZI 2.1.0 (makrolu Excel)   created by EYALTIRIKLI
 ' VERI sayfasindaki SAP ciktisini okur:
 '   C Kyt tarihi   J Work ctr   O Makina suresi   T Toplam iscilik (setup dahil)
 '   AB Yaka no     AC Calisan ismi                  (K Short desc: tezgah tanimi)
 ' Sutunlar baslik metniyle dogrulanir; kaymissa basligindan bulunur.
 ' Ilk kez: KURULUM makrosunu calistirin (sayfalar + dugmeler kurulur).
 ' ANALIZ: kisi ya da tezgah bazli, satir x tarih saat toplami.
-' PUAN:   kisi basina zaman girilen gun, esik ustu (>=) gun, esik alti gun, oran.
+' PUAN / TEZGAH PUAN: kisi / tezgah basina gunluk toplamin esik araliklarina dagilimi
+'   (her sayfanin kendi aralik tablosu, en cok 5; alt sinir dahil, ust haric, son aralikta ust dahil).
 ' Kod yalniz ASCII; Turkce harfler Tr() ile yazilir.
 
-Private Const SURUM As String = "2.0.1"
+Private Const SURUM As String = "2.1.0"
 Private Const BASLIK As String = "SURE ANALIZI"
 Private Const HEAD_ROW As Long = 11      ' ANALIZ tablo basligi
-Private Const P_HEAD As Long = 6         ' PUAN tablo basligi
+Private Const P_HEAD As Long = 14        ' PUAN / TEZGAH PUAN tablo basligi
+Private Const B_ROW As Long = 3          ' aralik tablosu basligi (araliklar 4..8)
+Private Const MAX_BAND As Long = 5
 Private Const EPS As Double = 0.000000001
 Private Const MAX_DATE_COLS As Long = 4000
 
@@ -103,12 +106,12 @@ End Sub
 Private Sub KurulumGerekirse()
     If BuSayfa("analiz", 0) Is Nothing Or BuSayfa("puan", 0) Is Nothing Or _
        BuSayfa("veri", 0) Is Nothing Or BuSayfa("grup", 0) Is Nothing Or _
-       BuSayfa("liste", 0) Is Nothing Then KurulumIc
+       BuSayfa("liste", 0) Is Nothing Or BuSayfa("tezgahpuan", 0) Is Nothing Then KurulumIc
 End Sub
 
 Private Sub KurulumIc()
     Dim wa As Worksheet, wp As Worksheet, wv As Worksheet, wg As Worksheet, wl As Worksheet
-    Dim s As Worksheet, i As Long, aktif As Worksheet
+    Dim s As Worksheet, i As Long, aktif As Worksheet, wt As Worksheet, sv As Variant
     Set aktif = ActiveSheet
 
     ' VERI: yoksa, SAP basligi tasiyan bir sayfa varsa o; yoksa yeni
@@ -135,7 +138,8 @@ Private Sub KurulumIc()
     End If
     wa.Move Before:=ThisWorkbook.Worksheets(1)
     Set wp = YeniSayfa("puan", "PUAN", wa)
-    If wv Is Nothing Then Set wv = YeniSayfa("veri", "VERI", wp)
+    Set wt = YeniSayfa("tezgahpuan", "TEZGAH PUAN", wp)
+    If wv Is Nothing Then Set wv = YeniSayfa("veri", "VERI", wt)
     Set wg = YeniSayfa("grup", "GRUPLAR", wv)
     Set wl = YeniSayfa("liste", "LISTE", wg)
 
@@ -174,14 +178,13 @@ Private Sub KurulumIc()
     ' ---- ANALIZ
     Dim lab As Variant, hnt As Variant, varsay As Variant
     lab = Array(Tr("G{o}r{u}n{u}m"), Tr("S{u}re"), "Tezgah grubu", Tr("Ba{s}lang{i}{c} tarihi"), _
-                Tr("Biti{s} tarihi"), Tr("Puan e{s}i{g}i (saat)"))
+                Tr("Biti{s} tarihi"))
     hnt = Array(Tr("Ki{s}i bazl{i}: ki{s}i {x} tarih  {x}  Tezgah bazl{i}: tezgah {x} tarih"), _
                 Tr("{I}{s}{c}ilik: T s{u}tunu (Toplam i{s}{c}ilik, setup dahil)  {x}  Makina: O s{u}tunu"), _
                 Tr("Gruplar GRUPLAR sayfas{i}nda; grupta yaln{i}z o tezgahlara girilen saat say{i}l{i}r"), _
                 Tr("Bo{s} = verideki ilk tarih (Kyt tarihi)"), _
-                Tr("Bo{s} = verideki son tarih"), _
-                Tr("PUAN: g{u}nl{u}k toplam{i} bu saat ve {u}st{u} olan g{u}nler"))
-    varsay = Array(Tr("Ki{s}i bazl{i}"), Tr("{I}{s}{c}ilik (T)"), Tr("T{U}M{U}"), Empty, Empty, 7.5)
+                Tr("Bo{s} = verideki son tarih  {x}  E{s}ik aral{i}klar{i}: PUAN ve TEZGAH PUAN sayfalar{i}nda"))
+    varsay = Array(Tr("Ki{s}i bazl{i}"), Tr("{I}{s}{c}ilik (T)"), Tr("T{U}M{U}"), Empty, Empty)
     wa.Range("A1").Value = Tr("S{U}RE ANAL{I}Z{I}")
     wa.Range("A1").Font.Size = 16
     wa.Range("A1").Font.Bold = True
@@ -190,7 +193,12 @@ Private Sub KurulumIc()
     wa.Range("F1").Value = "v" & SURUM & Tr("  {x}  created by EYALTIRIKLI")
     wa.Range("F1").Font.Size = 8
     wa.Range("F1").Font.Color = RGB(128, 128, 128)
-    For i = 0 To 5
+    ' 2.0.x'teki "Puan esigi" satiri (8. satir) kaldirildi
+    If InStr(1, Norm(wa.Range("A8").Value), "puan") = 1 Then
+        wa.Range("A8:C8").Validation.Delete
+        wa.Range("A8:C8").Clear
+    End If
+    For i = 0 To 4
         With wa.Cells(3 + i, 1)
             .Value = lab(i)
             .Font.Bold = True
@@ -209,10 +217,9 @@ Private Sub KurulumIc()
             .Font.Color = RGB(128, 128, 128)
         End With
     Next i
-    wa.Range("A3:B8").Borders.LineStyle = xlContinuous
-    wa.Range("A3:B8").Borders.Color = RGB(191, 191, 191)
+    wa.Range("A3:B7").Borders.LineStyle = xlContinuous
+    wa.Range("A3:B7").Borders.Color = RGB(191, 191, 191)
     wa.Range("B6:B7").NumberFormat = "dd.mm.yyyy"
-    wa.Range("B8").NumberFormat = "0.0#"
     wa.Columns("A").ColumnWidth = 14
     wa.Columns("B").ColumnWidth = 30
     wa.Columns("C").ColumnWidth = 10
@@ -239,21 +246,9 @@ Private Sub KurulumIc()
     Dugme wa, wa.Range("C1"), "VeriYukle", Tr("VER{I} Y{U}KLE"), 110, True
     Dugme wa, wa.Range("D1"), "Hesapla", "HESAPLA", 90, False
 
-    ' ---- PUAN
-    wp.Range("A1").Value = Tr("PUAN  {x}  tezgah{i} dolu {c}al{i}{s}t{i}rma")
-    wp.Range("A1").Font.Size = 16
-    wp.Range("A1").Font.Bold = True
-    wp.Range("A1").Font.Color = RGB(31, 56, 100)
-    wp.Rows(1).RowHeight = 30
-    wp.Range("A5").Value = Tr("ORAN = e{s}ik {u}st{u} g{u}n " & ChrW(247) & " zaman girilen g{u}n.  " & _
-        "E{s}ik {u}st{u} = g{u}nl{u}k toplam e{s}ik ya da {u}st{u}; e{s}ik alt{i} = e{s}i{g}in alt{i}nda.  Zaman girilen g{u}n = {u}st{u} + alt{i}.  (0'dan b{u}y{u}k saat girilen g{u}n) " & _
-        "  Se{c}imler ANAL{I}Z sayfas{i}nda.")
-    wp.Range("A5").Font.Italic = True
-    wp.Range("A5").Font.Size = 9
-    wp.Range("A5").Font.Color = RGB(128, 128, 128)
-    wp.Range("A3:A4").Font.Size = 9
-    PuanBaslik wp, 7.5
-    Dugme wp, wp.Range("F1"), "Hesapla", "HESAPLA", 90, True
+    ' ---- PUAN, TEZGAH PUAN
+    PuanSayfaKur wp, Tr("PUAN  {x}  ki{s}i: tezgah{i} dolu {c}al{i}{s}t{i}rma"), True
+    PuanSayfaKur wt, Tr("TEZGAH PUAN  {x}  tezgah: g{u}nl{u}k toplam saat"), False
 
     ' ---- dondurma (sayfa etkin olmali)
     wa.Activate
@@ -261,16 +256,109 @@ Private Sub KurulumIc()
     wa.Cells(HEAD_ROW + 1, 4).Select
     ActiveWindow.FreezePanes = True
     wa.Range("B3").Select
-    wp.Activate
-    ActiveWindow.FreezePanes = False
-    wp.Cells(P_HEAD + 1, 4).Select
-    ActiveWindow.FreezePanes = True
-    wp.Range("A1").Select
+    For Each sv In Array(wp, wt)
+        sv.Activate
+        ActiveWindow.FreezePanes = False
+        sv.Cells(P_HEAD + 1, 4).Select
+        ActiveWindow.FreezePanes = True
+        sv.Range("B4").Select
+    Next sv
     wl.Visible = xlSheetHidden
     If Not aktif Is Nothing Then
         If aktif.Visible = xlSheetVisible Then aktif.Activate
     End If
 End Sub
+
+' PUAN / TEZGAH PUAN sayfasinin ust kismi: baslik, aralik tablosu, aciklama, dugme
+Private Sub PuanSayfaKur(ws As Worksheet, ByVal baslikYazi As String, ByVal kisi As Boolean)
+    Dim i As Long
+    If Norm(ws.Cells(B_ROW, 1).Value) <> "aralik" Then
+        ' yeni sayfa ya da 2.0.x duzeni: 2. satirdan asagisi silinir, varsayilan araliklar
+        ws.Cells.FormatConditions.Delete
+        ws.Range(ws.Rows(2), ws.Rows(ws.Rows.Count)).Clear
+        ws.Cells(B_ROW + 1, 2).Resize(2, 2).Value = Array2(7.51, 8, 8, 10)
+    End If
+    ws.Range("A1").Value = baslikYazi
+    ws.Range("A1").Font.Size = 16
+    ws.Range("A1").Font.Bold = True
+    ws.Range("A1").Font.Color = RGB(31, 56, 100)
+    ws.Rows(1).RowHeight = 30
+    ws.Cells(B_ROW, 1).Resize(1, 3).Value = Array("ARALIK", "ALT (dahil)", Tr("{U}ST (hari{c})"))
+    BaslikBoya ws.Cells(B_ROW, 1).Resize(1, 3)
+    For i = 1 To MAX_BAND
+        ws.Cells(B_ROW + i, 1).Value = i
+    Next i
+    With ws.Cells(B_ROW + 1, 1).Resize(MAX_BAND, 3)
+        .Borders.LineStyle = xlContinuous
+        .Borders.Color = RGB(191, 191, 191)
+        .HorizontalAlignment = xlCenter
+    End With
+    ws.Cells(B_ROW + 1, 1).Resize(MAX_BAND, 1).Interior.Color = RGB(217, 225, 242)
+    ws.Cells(B_ROW + 1, 1).Resize(MAX_BAND, 1).Font.Bold = True
+    With ws.Cells(B_ROW + 1, 2).Resize(MAX_BAND, 2)
+        .Interior.Color = RGB(255, 242, 204)
+        .Font.Bold = True
+        .NumberFormat = "0.0#"
+    End With
+    With ws.Cells(B_ROW + 1, 4)
+        .Value = Tr("Saat aral{i}klar{i} (en {c}ok 5, bo{s} sat{i}r atlan{i}r).  Alt s{i}n{i}r dahil, {u}st s{i}n{i}r " & _
+            "hari{c}; son aral{i}kta {u}st de dahil.  {O}rnek 7,51 {-} 8 ve 8 {-} 10: tam 8 saat 2. aral{i}kta.")
+        .Font.Italic = True
+        .Font.Size = 9
+        .Font.Color = RGB(128, 128, 128)
+    End With
+    With ws.Cells(B_ROW + 2, 4)
+        If kisi Then
+            .Value = Tr("De{g}i{s}tirince HESAPLA.  Ki{s}i ba{s}{i}na: o g{u}n o ki{s}iye girilen toplam saat.")
+        Else
+            .Value = Tr("De{g}i{s}tirince HESAPLA.  Tezgah ba{s}{i}na: o g{u}n o tezgaha (t{u}m ki{s}ilerden) girilen toplam saat.")
+        End If
+        .Font.Italic = True
+        .Font.Size = 9
+        .Font.Color = RGB(128, 128, 128)
+    End With
+    ws.Range("A12").Value = Tr("ZAMAN G{I}R{I}LEN G{U}N = 0'dan b{u}y{u}k saat girilen g{u}n = alt{i}nda + aral{i}klar + " & _
+        "{u}st{u}nde.  % = o s{u}tunun g{u}n say{i}s{i} / zaman girilen g{u}n.  ORAN = 1. aral{i}{g}{i}n alt s{i}n{i}r{i} ve " & _
+        "{u}st{u} g{u}n / zaman girilen g{u}n (s{i}ralama buna g{o}re).  Se{c}imler (s{u}re, grup, tarih) ANAL{I}Z sayfas{i}nda.")
+    With ws.Range("A10:A12")
+        .Font.Size = 9
+        .Font.Color = RGB(64, 64, 64)
+    End With
+    ws.Range("A12").Font.Italic = True
+    ws.Range("A12").Font.Color = RGB(128, 128, 128)
+    If Not kisi Then
+        ws.Range("A9:B9").Merge
+        ws.Range("A9").Value = Tr("G{U}NL{U}K TEOR{I}K KAPAS{I}TE (saat, her tezgah)")
+        BaslikBoya ws.Range("A9:B9")
+        With ws.Range("C9")
+            If Len(Metin(.Value)) = 0 Then .Value = 24
+            .Interior.Color = RGB(255, 242, 204)
+            .Font.Bold = True
+            .NumberFormat = "0.0#"
+            .HorizontalAlignment = xlCenter
+            .Borders.LineStyle = xlContinuous
+            .Borders.Color = RGB(191, 191, 191)
+        End With
+        With ws.Range("D9")
+            .Value = Tr("TEOR{I}K KAPAS{I}TE = {c}al{i}{s}{i}lan g{u}n {x} bu saat.  {C}al{i}{s}{i}lan g{u}n = tarih aral{i}{g}{i}nda " & _
+                "veride (t{u}m tezgahlarda) giri{s} olan g{u}n; giri{s} olmayan g{u}n (tatil) say{i}lmaz.")
+            .Font.Italic = True
+            .Font.Size = 9
+            .Font.Color = RGB(128, 128, 128)
+        End With
+        ws.Rows(9).RowHeight = 30
+    End If
+    Dim lo() As Double, hi() As Double, nb As Long, uy As String
+    AraliklariOku ws, lo, hi, nb, uy
+    i = PuanBaslik(ws, lo, hi, nb, kisi)
+    Dugme ws, ws.Range("E1"), "Hesapla", "HESAPLA", 90, True
+End Sub
+
+Private Function Array2(ByVal a As Double, ByVal b As Double, ByVal c As Double, ByVal d As Double) As Variant
+    Dim x(1 To 2, 1 To 2) As Variant
+    x(1, 1) = a: x(1, 2) = b: x(2, 1) = c: x(2, 2) = d
+    Array2 = x
+End Function
 
 Private Function YeniSayfa(ByVal onEk As String, ByVal ad As String, sonra As Worksheet) As Worksheet
     Dim s As Worksheet
@@ -333,7 +421,7 @@ hata:
 End Sub
 
 Private Sub HesaplaIc(wa As Worksheet, wp As Worksheet)
-    Dim kisiBazli As Boolean, makina As Boolean, sGrup As String, esik As Double
+    Dim kisiBazli As Boolean, makina As Boolean, sGrup As String
     Dim d0 As Long, d1 As Long, notlar As String
     Dim v As Variant, nr As Long, nc As Long, hr As Long
     Dim cD As Long, cW As Long, cX As Long, cM As Long, cL As Long, cY As Long, cA As Long
@@ -345,10 +433,8 @@ Private Sub HesaplaIc(wa As Worksheet, wp As Worksheet)
     sGrup = Metin(wa.Range("B5").Value)
     If Not GunOku(wa.Range("B6").Value, d0) Then d0 = 0
     If Not GunOku(wa.Range("B7").Value, d1) Then d1 = 0
-    If Not Sayi(wa.Range("B8").Value, esik) Then
-        esik = 7.5
-        wa.Range("B8").Value = esik
-    End If
+    Dim wt As Worksheet
+    Set wt = TezgahPuanSayfasi()
 
     ' ---- gruplar
     Dim gAd() As String, gUye() As Collection, ng As Long
@@ -360,6 +446,7 @@ Private Sub HesaplaIc(wa As Worksheet, wp As Worksheet)
     ' ---- veri
     AnalizTemizle wa, kisiBazli
     PuanTemizle wp
+    PuanTemizle wt
     Dim veri As Worksheet
     Set veri = VeriSayfasi()
     SonHucre veri, nr, nc
@@ -387,7 +474,7 @@ Private Sub HesaplaIc(wa As Worksheet, wp As Worksheet)
     End If
 
     ' ---- satirlar
-    Dim pCol As New Collection, wCol As New Collection, dCol As New Collection
+    Dim pCol As New Collection, wCol As New Collection, dCol As New Collection, calis As New Collection
     Dim pYaka() As String, pAd() As String, wNo() As String, wTanim() As String, dSer() As Long
     Dim np As Long, nw As Long, nd As Long
     Dim rD() As Long, rP() As Long, rW() As Long, rV() As Double, n As Long
@@ -414,6 +501,7 @@ Private Sub HesaplaIc(wa As Worksheet, wp As Worksheet)
         If ilk = 0 Or gun < ilk Then ilk = gun
         If gun > son Then son = gun
         If (d0 > 0 And gun < d0) Or (d1 > 0 And gun > d1) Then nAralik = nAralik + 1: GoTo sonraki
+        If Bul(calis, "D" & gun) = 0 Then calis.Add 1, "D" & gun   ' calisilan gun (grup filtresinden once)
         If grupVar Then
             If Bul(filtre, "G" & wc) = 0 Then nGrup = nGrup + 1: GoTo sonraki
         End If
@@ -477,8 +565,7 @@ sonraki:
     Dim ayar As String
     ayar = Tr("S{u}re: ") & IIf(makina, "Makina (" & Harf(cM) & ")", Tr("{I}{s}{c}ilik (") & Harf(cL) & ")") & _
            Tr(" {x} Grup: ") & IIf(grupVar, sGrup, Tr("T{U}M{U}")) & _
-           Tr(" {x} Tarih: ") & IIf(d0 > 0, Tarih(d0), "ilk") & Tr(" {-} ") & IIf(d1 > 0, Tarih(d1), "son") & _
-           Tr(" {x} E{s}ik: {ge} ") & Format(esik, "0.0#") & " saat"
+           Tr(" {x} Tarih: ") & IIf(d0 > 0, Tarih(d0), "ilk") & Tr(" {-} ") & IIf(d1 > 0, Tarih(d1), "son")
     If n = 0 Then
         Bilgi wa, wp, ozet & Tr(" {x} Se{c}ime uyan giri{s} yok."), ayar
         Exit Sub
@@ -504,7 +591,8 @@ sonraki:
     Else
         MatrisYaz wa, wSum, nw, nd, dSer, wNo, wTanim, False
     End If
-    PuanYaz wp, pSum, np, nd, pYaka, pAd, esik
+    PuanYaz wp, pSum, np, nd, pYaka, pAd, True
+    PuanYaz wt, wSum, nw, nd, wNo, wTanim, False, calis.Count
     GrupTezgahListesi wNo, wTanim, nw
     Bilgi wa, wp, ozet, ayar
 End Sub
@@ -521,9 +609,17 @@ Private Sub PuanTemizle(wp As Worksheet)
 End Sub
 
 Private Sub Bilgi(wa As Worksheet, wp As Worksheet, ByVal ozet As String, ByVal ayar As String)
+    Dim sv As Variant, lo() As Double, hi() As Double, nb As Long, uy As String
     wa.Range("A9").Value = ozet
-    wp.Range("A3").Value = ayar
-    wp.Range("A4").Value = ozet
+    Dim sh As Worksheet
+    For Each sv In Array(wp, TezgahPuanSayfasi())
+        If Not sv Is Nothing Then
+            Set sh = sv
+            AraliklariOku sh, lo, hi, nb, uy
+            sh.Range("A10").Value = ayar & uy
+            sh.Range("A11").Value = ozet
+        End If
+    Next sv
 End Sub
 
 Private Sub MatrisYaz(ws As Worksheet, s() As Double, ByVal ne As Long, ByVal nd As Long, _
@@ -616,30 +712,41 @@ Private Sub MatrisYaz(ws As Worksheet, s() As Double, ByVal ne As Long, ByVal nd
     End With
 End Sub
 
-Private Sub PuanYaz(ws As Worksheet, s() As Double, ByVal np As Long, ByVal nd As Long, _
-                    pYaka() As String, pAd() As String, ByVal esik As Double)
-    Dim gG() As Long, gE() As Long, tot() As Double, oran() As Double, ord() As Long
-    Dim i As Long, j As Long, r As Long, out() As Variant
-    ReDim gG(1 To np): ReDim gE(1 To np): ReDim tot(1 To np): ReDim oran(1 To np)
-    For i = 1 To np
+' PUAN / TEZGAH PUAN tablosu.  s(i, j) = i. kisinin / tezgahin j. gundeki toplam saati.
+' Her gun (toplam > 0) bir siniftadir: altinda / 1..nb. aralik / ustunde / arada (araliklar arasi bosluk).
+Private Sub PuanYaz(ws As Worksheet, s() As Double, ByVal ne As Long, ByVal nd As Long, _
+                    a1() As String, a2() As String, ByVal kisi As Boolean, Optional ByVal calisGun As Long = 0)
+    Dim lo() As Double, hi() As Double, nb As Long, uy As String, bosluk As Boolean
+    Dim i As Long, j As Long, g As Long, k As Long, x As Double, r As Long, c As Long
+    AraliklariOku ws, lo, hi, nb, uy
+    bosluk = AralikBosluk(lo, hi, nb)
+    Dim cnt() As Long, gG() As Long, gE() As Long, tot() As Double, oran() As Double, ord() As Long
+    ReDim cnt(1 To ne, 0 To nb + 2)
+    ReDim gG(1 To ne): ReDim gE(1 To ne): ReDim tot(1 To ne): ReDim oran(1 To ne)
+    For i = 1 To ne
         For j = 1 To nd
-            If s(i, j) > EPS Then
+            x = s(i, j)
+            If x > EPS Then
                 gG(i) = gG(i) + 1
-                tot(i) = tot(i) + s(i, j)
-                If s(i, j) >= esik - EPS Then gE(i) = gE(i) + 1
+                tot(i) = tot(i) + x
+                If nb > 0 Then
+                    k = Sinif(x, lo, hi, nb)
+                    cnt(i, k) = cnt(i, k) + 1
+                End If
             End If
         Next j
-        If gG(i) > 0 Then oran(i) = gE(i) / gG(i)
+        gE(i) = gG(i) - cnt(i, 0)
+        If gG(i) > 0 And nb > 0 Then oran(i) = gE(i) / gG(i)
     Next i
-    ' sira: oran, esik ustu gun, toplam (buyukten kucuge)
-    ReDim ord(1 To np)
-    For i = 1 To np
+    ' sira: oran, 1. araligin alti ve ustu gun, toplam (buyukten kucuge)
+    ReDim ord(1 To ne)
+    For i = 1 To ne
         ord(i) = i
     Next i
-    Dim x As Long, y As Long, t As Long
-    For x = 2 To np
-        t = ord(x)
-        y = x - 1
+    Dim y As Long, t As Long
+    For i = 2 To ne
+        t = ord(i)
+        y = i - 1
         Do While y >= 1
             If PuanOnce(oran(t), gE(t), tot(t), oran(ord(y)), gE(ord(y)), tot(ord(y))) Then
                 ord(y + 1) = ord(y)
@@ -649,82 +756,280 @@ Private Sub PuanYaz(ws As Worksheet, s() As Double, ByVal np As Long, ByVal nd A
             End If
         Loop
         ord(y + 1) = t
-    Next x
+    Next i
 
-    PuanBaslik ws, esik
-    ReDim out(1 To np, 1 To 9)
-    For r = 1 To np
+    Dim nCol As Long, siralar As Variant, out() As Variant
+    nCol = PuanBaslik(ws, lo, hi, nb, kisi)
+    siralar = SinifSirasi(nb, bosluk)
+    Dim kap As Double, nRow As Long, cK As Long, sTot As Double
+    kap = KapasiteOku(ws)
+    nRow = ne
+    If Not kisi Then nRow = ne + 1               ' TEZGAH PUAN: en altta TOPLAM satiri
+    ReDim out(1 To nRow, 1 To nCol)
+    For r = 1 To ne
         i = ord(r)
         out(r, 1) = r
-        out(r, 2) = pYaka(i)
-        out(r, 3) = pAd(i)
+        out(r, 2) = a1(i)
+        out(r, 3) = a2(i)
         out(r, 4) = gG(i)
-        out(r, 5) = gE(i)
-        out(r, 6) = gG(i) - gE(i)
-        If gG(i) > 0 Then
-            out(r, 7) = oran(i)
-            out(r, 8) = Yuv(tot(i) / gG(i))
+        c = 5
+        If nb > 0 Then
+            For g = 0 To UBound(siralar)
+                out(r, c) = cnt(i, siralar(g))
+                If gG(i) > 0 Then out(r, c + 1) = cnt(i, siralar(g)) / gG(i)
+                c = c + 2
+            Next g
+            If gG(i) > 0 Then out(r, c) = oran(i)
+            c = c + 1
         End If
-        out(r, 9) = Yuv(tot(i))
+        If gG(i) > 0 Then out(r, c) = Yuv(tot(i) / gG(i))
+        out(r, c + 1) = Yuv(tot(i))
+        sTot = sTot + tot(i)
+        If Not kisi Then
+            cK = c + 2
+            out(r, cK) = calisGun
+            out(r, cK + 1) = Yuv(calisGun * kap)
+            out(r, cK + 2) = Yuv(calisGun * kap - tot(i))
+            If calisGun * kap > EPS Then out(r, cK + 3) = tot(i) / (calisGun * kap)
+        End If
     Next r
+    If Not kisi Then
+        cK = nCol - 3
+        out(nRow, 2) = "TOPLAM"
+        out(nRow, 3) = ne & Tr(" tezgah")
+        out(nRow, cK - 1) = Yuv(sTot)
+        out(nRow, cK) = calisGun
+        out(nRow, cK + 1) = Yuv(calisGun * kap * ne)
+        out(nRow, cK + 2) = Yuv(calisGun * kap * ne - sTot)
+        If calisGun * kap * ne > EPS Then out(nRow, cK + 3) = sTot / (calisGun * kap * ne)
+    End If
+
     Dim rg As Range
-    Set rg = ws.Cells(P_HEAD + 1, 1).Resize(np, 9)
+    Set rg = ws.Cells(P_HEAD + 1, 1).Resize(nRow, nCol)
     rg.Value = out
     rg.Font.Name = "Calibri"
     rg.Font.Size = 10
     rg.Borders.LineStyle = xlContinuous
     rg.Borders.Color = RGB(191, 191, 191)
-    rg.Columns(1).HorizontalAlignment = xlCenter
+    rg.HorizontalAlignment = xlCenter
     rg.Columns(2).HorizontalAlignment = xlLeft
-    rg.Columns(4).HorizontalAlignment = xlCenter
+    rg.Columns(3).HorizontalAlignment = xlLeft
     rg.Columns(4).Font.Bold = True
-    rg.Columns(5).HorizontalAlignment = xlCenter
-    rg.Columns(5).Font.Color = RGB(0, 97, 0)
-    rg.Columns(6).HorizontalAlignment = xlCenter
-    rg.Columns(6).Font.Color = RGB(156, 0, 6)
-    rg.Columns(7).NumberFormat = "0.0%"
-    rg.Columns(7).Font.Bold = True
-    rg.Columns(7).HorizontalAlignment = xlCenter
-    rg.Columns(8).NumberFormat = "0.0#"
-    rg.Columns(9).NumberFormat = "0.0#"
-    On Error Resume Next
-    Dim cs As Object
-    ws.Range(ws.Cells(P_HEAD + 1, 6), ws.Cells(ws.Rows.Count, 7)).FormatConditions.Delete
-    Set cs = rg.Columns(7).FormatConditions.AddColorScale(3)
-    With cs.ColorScaleCriteria(1)
-        .Type = xlConditionValueNumber
-        .Value = 0
-        .FormatColor.Color = RGB(248, 105, 107)
-    End With
-    With cs.ColorScaleCriteria(2)
-        .Type = xlConditionValueNumber
-        .Value = 0.5
-        .FormatColor.Color = RGB(255, 235, 132)
-    End With
-    With cs.ColorScaleCriteria(3)
-        .Type = xlConditionValueNumber
-        .Value = 1
-        .FormatColor.Color = RGB(99, 190, 123)
-    End With
-    On Error GoTo 0
+    c = 5
+    If nb > 0 Then
+        For g = 0 To UBound(siralar)
+            rg.Columns(c).Font.Bold = True
+            If siralar(g) = 0 Then rg.Columns(c).Font.Color = RGB(156, 0, 6)
+            With rg.Columns(c + 1)
+                .NumberFormat = "0%"
+                .Font.Size = 9
+                .Font.Color = RGB(89, 89, 89)
+            End With
+            c = c + 2
+        Next g
+        rg.Columns(c).NumberFormat = "0.0%"
+        rg.Columns(c).Font.Bold = True
+        On Error Resume Next
+        Dim cs As Object
+        Set cs = rg.Columns(c).FormatConditions.AddColorScale(3)
+        With cs.ColorScaleCriteria(1)
+            .Type = xlConditionValueNumber
+            .Value = 0
+            .FormatColor.Color = RGB(248, 105, 107)
+        End With
+        With cs.ColorScaleCriteria(2)
+            .Type = xlConditionValueNumber
+            .Value = 0.5
+            .FormatColor.Color = RGB(255, 235, 132)
+        End With
+        With cs.ColorScaleCriteria(3)
+            .Type = xlConditionValueNumber
+            .Value = 1
+            .FormatColor.Color = RGB(99, 190, 123)
+        End With
+        On Error GoTo 0
+        c = c + 1
+    End If
+    rg.Columns(c).NumberFormat = "0.0#"
+    rg.Columns(c + 1).NumberFormat = "0.0#"
+    If Not kisi Then
+        cK = nCol - 3
+        rg.Columns(cK + 1).NumberFormat = "0.0#"
+        rg.Columns(cK + 2).NumberFormat = "0.0#"
+        rg.Columns(cK + 3).NumberFormat = "0.0%"
+        rg.Columns(cK + 3).Font.Bold = True
+        ws.Range(ws.Cells(P_HEAD + 1, cK), ws.Cells(P_HEAD + nRow, nCol)).Interior.Color = RGB(237, 242, 249)
+        With rg.Rows(nRow)
+            .Font.Bold = True
+            .Interior.Color = RGB(242, 242, 242)
+            .Borders(xlEdgeTop).Weight = xlMedium
+        End With
+        rg.Rows(nRow).Cells(1, 3).HorizontalAlignment = xlLeft
+        On Error Resume Next
+        Dim cs2 As Object
+        Set cs2 = ws.Cells(P_HEAD + 1, nCol).Resize(nRow, 1).FormatConditions.AddColorScale(3)
+        With cs2.ColorScaleCriteria(1)
+            .Type = xlConditionValueNumber
+            .Value = 0
+            .FormatColor.Color = RGB(248, 105, 107)
+        End With
+        With cs2.ColorScaleCriteria(2)
+            .Type = xlConditionValueNumber
+            .Value = 0.5
+            .FormatColor.Color = RGB(255, 235, 132)
+        End With
+        With cs2.ColorScaleCriteria(3)
+            .Type = xlConditionValueNumber
+            .Value = 1
+            .FormatColor.Color = RGB(99, 190, 123)
+        End With
+        On Error GoTo 0
+    End If
 End Sub
 
-' PUAN baslik satiri (esik metniyle); her hesapta yeniden yazilir
-Private Sub PuanBaslik(ws As Worksheet, ByVal esik As Double)
-    Dim e As String, gen As Variant, i As Long
-    e = Format(esik, "0.0#")
-    ws.Cells(P_HEAD, 1).Resize(1, 9).Value = Array("SIRA", "YAKA NO", "AD SOYAD", _
-        Tr("ZAMAN G{I}R{I}LEN G{U}N (TOPLAM)"), _
-        Tr("E{S}{I}K {U}ST{U} G{U}N ({ge} ") & e & " SAAT)", _
-        Tr("E{S}{I}K ALTI G{U}N (< ") & e & " SAAT)", _
-        "ORAN", Tr("ORT. G{U}NL{U}K SAAT"), "TOPLAM SAAT")
-    BaslikBoya ws.Cells(P_HEAD, 1).Resize(1, 9)
-    ws.Rows(P_HEAD).RowHeight = 32
-    gen = Array(7, 12, 28, 14, 15, 15, 11, 13, 12)
-    For i = 1 To 9
-        ws.Columns(i).ColumnWidth = gen(i - 1)
+' TEZGAH PUAN: gunluk teorik kapasite (C9), okunamazsa 24
+Private Function KapasiteOku(ws As Worksheet) As Double
+    If Not Sayi(ws.Range("C9").Value, KapasiteOku) Then KapasiteOku = 24
+    If KapasiteOku < 0 Then KapasiteOku = 0
+End Function
+
+' sutun sirasi: altinda, 1..nb, ustunde, (bosluk varsa) arada
+Private Function SinifSirasi(ByVal nb As Long, ByVal bosluk As Boolean) As Variant
+    Dim a() As Long, i As Long, n As Long
+    n = nb + 2
+    If bosluk Then n = n + 1
+    ReDim a(0 To n - 1)
+    a(0) = 0
+    For i = 1 To nb
+        a(i) = i
     Next i
+    a(nb + 1) = nb + 1
+    If bosluk Then a(nb + 2) = nb + 2
+    SinifSirasi = a
+End Function
+
+' gunluk toplam x hangi sinifta: 0 altinda, 1..nb aralik, nb+1 ustunde, nb+2 arada
+Private Function Sinif(ByVal x As Double, lo() As Double, hi() As Double, ByVal nb As Long) As Long
+    Dim b As Long
+    If x < lo(1) - EPS Then
+        Sinif = 0
+        Exit Function
+    End If
+    For b = 1 To nb
+        If x >= lo(b) - EPS Then
+            If x < hi(b) - EPS Or (b = nb And x <= hi(b) + EPS) Then
+                Sinif = b
+                Exit Function
+            End If
+        End If
+    Next b
+    If x > hi(nb) + EPS Then Sinif = nb + 1 Else Sinif = nb + 2
+End Function
+
+Private Function AralikBosluk(lo() As Double, hi() As Double, ByVal nb As Long) As Boolean
+    Dim b As Long
+    For b = 1 To nb - 1
+        If hi(b) < lo(b + 1) - EPS Then AralikBosluk = True
+    Next b
+End Function
+
+' aralik tablosu (B_ROW+1 .. B_ROW+MAX_BAND, B = alt, C = ust); alta gore sirali
+Private Sub AraliklariOku(ws As Worksheet, lo() As Double, hi() As Double, nb As Long, uy As String)
+    Dim r As Long, a As Double, b As Double, va As Variant, vb As Variant, i As Long, j As Long
+    ReDim lo(1 To MAX_BAND)
+    ReDim hi(1 To MAX_BAND)
+    nb = 0
+    uy = ""
+    For r = 1 To MAX_BAND
+        va = ws.Cells(B_ROW + r, 2).Value
+        vb = ws.Cells(B_ROW + r, 3).Value
+        If Len(Metin(va)) > 0 Or Len(Metin(vb)) > 0 Then
+            If Sayi(va, a) And Sayi(vb, b) And a < b Then
+                nb = nb + 1
+                lo(nb) = a
+                hi(nb) = b
+            Else
+                uy = uy & Tr(" {x} D{I}KKAT: ") & r & Tr(". aral{i}k okunamad{i} (alt ve {u}st say{i}, alt < {u}st olmal{i})")
+            End If
+        End If
+    Next r
+    For i = 2 To nb
+        a = lo(i): b = hi(i)
+        j = i - 1
+        Do While j >= 1
+            If lo(j) > a Then
+                lo(j + 1) = lo(j): hi(j + 1) = hi(j)
+                j = j - 1
+            Else
+                Exit Do
+            End If
+        Loop
+        lo(j + 1) = a: hi(j + 1) = b
+    Next i
+    If nb = 0 Then uy = uy & Tr(" {x} E{s}ik aral{i}{g}{i} yok: tabloya en az bir aral{i}k yaz{i}n")
 End Sub
+
+' baslik satiri; sutun sayisini dondurur
+Private Function PuanBaslik(ws As Worksheet, lo() As Double, hi() As Double, ByVal nb As Long, _
+                            ByVal kisi As Boolean) As Long
+    Dim h() As Variant, w() As Double, n As Long, b As Long, bosluk As Boolean
+    bosluk = AralikBosluk(lo, hi, nb)
+    ReDim h(1 To 30)
+    ReDim w(1 To 30)
+    n = 0
+    BaslikEkle h, w, n, "SIRA", 7
+    If kisi Then
+        BaslikEkle h, w, n, "YAKA NO", 12
+        BaslikEkle h, w, n, "AD SOYAD", 28
+    Else
+        BaslikEkle h, w, n, Tr("TEZGAH (WORK CTR)"), 16
+        BaslikEkle h, w, n, "TANIM", 34
+    End If
+    BaslikEkle h, w, n, Tr("ZAMAN G{I}R{I}LEN G{U}N (TOPLAM)"), 13
+    If nb > 0 Then
+        BaslikEkle h, w, n, Tr("ALTINDA") & vbLf & "< " & Sy(lo(1)), 10
+        BaslikEkle h, w, n, "%", 6
+        For b = 1 To nb
+            BaslikEkle h, w, n, b & Tr(". ARALIK") & vbLf & Sy(lo(b)) & Tr(" {-} ") & Sy(hi(b)), 10
+            BaslikEkle h, w, n, "%", 6
+        Next b
+        BaslikEkle h, w, n, Tr("{U}ST{U}NDE") & vbLf & "> " & Sy(hi(nb)), 10
+        BaslikEkle h, w, n, "%", 6
+        If bosluk Then
+            BaslikEkle h, w, n, "ARADA" & vbLf & Tr("(aral{i}k d{i}{s}{i})"), 10
+            BaslikEkle h, w, n, "%", 6
+        End If
+        BaslikEkle h, w, n, "ORAN" & vbLf & Tr("{ge} ") & Sy(lo(1)), 10
+    End If
+    BaslikEkle h, w, n, Tr("ORT. G{U}NL{U}K SAAT"), 11
+    BaslikEkle h, w, n, "TOPLAM SAAT", 11
+    If Not kisi Then
+        BaslikEkle h, w, n, Tr("{C}ALI{S}ILAN G{U}N (veride giri{s} olan)"), 13
+        BaslikEkle h, w, n, Tr("TEOR{I}K KAPAS{I}TE (saat)") & vbLf & Tr("g{u}n {x} ") & Sy(KapasiteOku(ws)), 13
+        BaslikEkle h, w, n, Tr("KALAN KAPAS{I}TE (saat)"), 12
+        BaslikEkle h, w, n, Tr("KULLANIM %"), 11
+    End If
+    ws.Rows(P_HEAD).Clear
+    ReDim Preserve h(1 To n)
+    ws.Cells(P_HEAD, 1).Resize(1, n).Value = h
+    BaslikBoya ws.Cells(P_HEAD, 1).Resize(1, n)
+    ws.Rows(P_HEAD).RowHeight = 45
+    For b = 1 To n
+        ws.Columns(b).ColumnWidth = w(b)
+    Next b
+    PuanBaslik = n
+End Function
+
+Private Sub BaslikEkle(h() As Variant, w() As Double, n As Long, ByVal yazi As String, ByVal gen As Double)
+    n = n + 1
+    h(n) = yazi
+    w(n) = gen
+End Sub
+
+' saat yazisi: 8 -> "8", 7.51 -> "7,51"
+Private Function Sy(ByVal d As Double) As String
+    If Abs(d - Fix(d)) < EPS Then Sy = Format(d, "0") Else Sy = Format(d, "0.0#")
+End Function
 
 ' GRUPLAR sayfasinin sagina verideki (gorunen) tezgahlarin listesi: gruba eklemek icin
 Private Sub GrupTezgahListesi(wNo() As String, wTanim() As String, ByVal nw As Long)
@@ -846,6 +1151,10 @@ End Function
 
 Private Function PuanSayfasi() As Worksheet
     Set PuanSayfasi = BuSayfa("puan", 2)
+End Function
+
+Private Function TezgahPuanSayfasi() As Worksheet
+    Set TezgahPuanSayfasi = BuSayfa("tezgahpuan", 0)
 End Function
 
 Private Function VeriSayfasi() As Worksheet

@@ -1,4 +1,4 @@
-SURE ANALIZI 2.0.1  (Excel + makro kodu)   created by EYALTIRIKLI
+SURE ANALIZI 2.1.0  (Excel + makro kodu)   created by EYALTIRIKLI
 =================================================================
 
 KURULUM (bir kere)
@@ -10,7 +10,8 @@ KURULUM (bir kere)
   4. VBA penceresini kapatin.  Alt+F8  ->  Kurulum  ->  Run.
      Kurulum sayfalari, acilir listeleri ve dugmeleri kendisi kurar:
        ANALIZ   secimler + tablo   (VERI YUKLE ve HESAPLA dugmeleri)
-       PUAN     kim tezgahi dolu calistiriyor (HESAPLA dugmesi)
+       PUAN         kisi: kim tezgahi dolu calistiriyor (HESAPLA dugmesi)
+       TEZGAH PUAN  tezgah: gunluk toplam + teorik kapasite kullanimi
        VERI     SAP ciktisi
        GRUPLAR  tezgah gruplari (LIECHTI, MAKINO)
      Dugmelere makro atamaniz gerekmez, Kurulum atar.  Dugme silinirse
@@ -45,21 +46,46 @@ ANALIZ - secimler (sari hucreler; degistirince HESAPLA'ya basin)
                   saatler sayilir (kisi baska tezgaha da girdiyse o saat
                   dahil edilmez).  LIECHTI + MAKINO = iki grup birlikte.
   Baslangic/Bitis tarihi   bos = verideki ilk / son tarih
-  Puan esigi (saat)        PUAN sayfasi icin (varsayilan 7,5)
+  (Esik araliklari PUAN ve TEZGAH PUAN sayfalarinin ustunde.)
   Tablo: TOPLAM sutunu, en altta TOPLAM satiri; buyuk toplam ustte.
 
-PUAN
-  Her kisi icin (secilen sure, grup ve tarih araligiyla), SAYI olarak:
-    ZAMAN GIRILEN GUN (TOPLAM) = o kisiye 0'dan buyuk saat girilen gun
-    ESIK USTU GUN  (>= esik)   = o gunun toplami esik ya da ustu
-    ESIK ALTI GUN  (<  esik)   = o gunun toplami esigin altinda
-                                 (ustu + alti = toplam gun)
-    ORAN = esik ustu gun / zaman girilen gun
+PUAN (kisi) ve TEZGAH PUAN (tezgah)
+  Iki sayfanin da ustunde kendi ESIK ARALIKLARI tablosu var (sari
+  hucreler, satir 4-8, en cok 5 aralik; bos satir atlanir):
+      ARALIK | ALT (dahil) | UST (haric)      ornek: 1 | 7,51 | 8
+                                                     2 | 8    | 10
+  Alt sinir dahil, ust sinir haric; son aralikta ust de dahil.
+  Ornekte: 7,50 altinda, 7,51 ve 7,99 1. aralik, tam 8 2. aralik,
+  tam 10 2. aralik, 10,5 ustunde.  Degistirince HESAPLA.
+  Gun degeri:  PUAN       = o gun o KISIYE girilen toplam saat
+               TEZGAH PUAN = o gun o TEZGAHA (tum kisilerden) girilen
+                             toplam saat
+  (secilen sure, grup ve tarih araligiyla)
+  Sutunlar (her biri gun SAYISI + yaninda % = sayi / toplam gun):
+    ZAMAN GIRILEN GUN (TOPLAM) = 0'dan buyuk saat girilen gun
+    ALTINDA (< 1. araligin alt siniri)
+    1. ARALIK, 2. ARALIK ...
+    USTUNDE (> son araligin ust siniri)
+    ARADA   (yalniz araliklar arasinda bosluk varsa, ornek 6-7 ve 8-9)
+    ORAN = 1. araligin alt siniri ve ustu gun / toplam gun (siralama)
     ORT. GUNLUK SAAT, TOPLAM SAAT
-  Siralama: oran buyukten kucuge.  Renk: %0 kirmizi, %50 sari,
-  %100 yesil.  Esik ANALIZ sayfasinda (Puan esigi), basliklarda yazar.
-  Eski surumu kurduysaniz: modulun icini silip yeni MAKRO_KODU.txt'yi
-  yapistirin, HESAPLA'ya basin (Kurulum'u tekrar calistirmak gerekmez).
+  Renk (ORAN, KULLANIM %): %0 kirmizi, %50 sari, %100 yesil.
+
+TEZGAH PUAN - TEORIK KAPASITE
+  C9: GUNLUK TEORIK KAPASITE (saat, her tezgah icin ayni; varsayilan 24).
+  CALISILAN GUN   = tarih araliginda veride (TUM tezgahlarda, gruptan
+                    bagimsiz) giris olan gun.  Hic giris olmayan gun
+                    (tatil, kapali gun) sayilmaz.
+  TEORIK KAPASITE = calisilan gun x gunluk kapasite
+  KALAN KAPASITE  = teorik kapasite - toplam saat
+  KULLANIM %      = toplam saat / teorik kapasite
+  En altta TOPLAM satiri: gorunen tum tezgahlar (secilen grup) birlikte.
+
+ESKI SURUMDEN GECIS
+  Modulun icini silip yeni MAKRO_KODU.txt'yi yapistirin, HESAPLA'ya
+  basin: TEZGAH PUAN sayfasi eklenir, PUAN yeni duzene gecer
+  (araliklar 7,51-8 ve 8-10 ile baslar), ANALIZ'deki eski "Puan esigi"
+  satiri kalkar.  Veri, gruplar ve secimler kalir.
 
 GRUPLAR
   1. satir grup adi (A'dan H'ye, arada bos sutun olmasin), altina
