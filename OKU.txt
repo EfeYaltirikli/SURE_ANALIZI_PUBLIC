@@ -1,4 +1,4 @@
-SURE ANALIZI 2.0.0  (Excel + makro kodu)   created by EYALTIRIKLI
+SURE ANALIZI 2.0.1  (Excel + makro kodu)   created by EYALTIRIKLI
 =================================================================
 
 KURULUM (bir kere)
@@ -49,13 +49,17 @@ ANALIZ - secimler (sari hucreler; degistirince HESAPLA'ya basin)
   Tablo: TOPLAM sutunu, en altta TOPLAM satiri; buyuk toplam ustte.
 
 PUAN
-  Her kisi icin (secilen sure, grup ve tarih araligiyla):
-    GIRIS YAPILAN GUN    = o gun o kisiye 0'dan buyuk saat girilmis gun
-    >= ESIK SAAT GUN     = o gunun toplami esik ya da ustu olan gun
-    ORAN                 = esik ustu gun / giris yapilan gun
+  Her kisi icin (secilen sure, grup ve tarih araligiyla), SAYI olarak:
+    ZAMAN GIRILEN GUN (TOPLAM) = o kisiye 0'dan buyuk saat girilen gun
+    ESIK USTU GUN  (>= esik)   = o gunun toplami esik ya da ustu
+    ESIK ALTI GUN  (<  esik)   = o gunun toplami esigin altinda
+                                 (ustu + alti = toplam gun)
+    ORAN = esik ustu gun / zaman girilen gun
     ORT. GUNLUK SAAT, TOPLAM SAAT
   Siralama: oran buyukten kucuge.  Renk: %0 kirmizi, %50 sari,
-  %100 yesil.
+  %100 yesil.  Esik ANALIZ sayfasinda (Puan esigi), basliklarda yazar.
+  Eski surumu kurduysaniz: modulun icini silip yeni MAKRO_KODU.txt'yi
+  yapistirin, HESAPLA'ya basin (Kurulum'u tekrar calistirmak gerekmez).
 
 GRUPLAR
   1. satir grup adi (A'dan H'ye, arada bos sutun olmasin), altina

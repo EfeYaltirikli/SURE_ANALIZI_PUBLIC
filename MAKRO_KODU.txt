@@ -1,16 +1,16 @@
 Option Explicit
 
-' SURE ANALIZI 2.0.0 (makrolu Excel)   created by EYALTIRIKLI
+' SURE ANALIZI 2.0.1 (makrolu Excel)   created by EYALTIRIKLI
 ' VERI sayfasindaki SAP ciktisini okur:
 '   C Kyt tarihi   J Work ctr   O Makina suresi   T Toplam iscilik (setup dahil)
 '   AB Yaka no     AC Calisan ismi                  (K Short desc: tezgah tanimi)
 ' Sutunlar baslik metniyle dogrulanir; kaymissa basligindan bulunur.
 ' Ilk kez: KURULUM makrosunu calistirin (sayfalar + dugmeler kurulur).
 ' ANALIZ: kisi ya da tezgah bazli, satir x tarih saat toplami.
-' PUAN:   kisi basina (gunluk toplam >= esik olan gun) / (giris yapilan gun).
+' PUAN:   kisi basina zaman girilen gun, esik ustu (>=) gun, esik alti gun, oran.
 ' Kod yalniz ASCII; Turkce harfler Tr() ile yazilir.
 
-Private Const SURUM As String = "2.0.0"
+Private Const SURUM As String = "2.0.1"
 Private Const BASLIK As String = "SURE ANALIZI"
 Private Const HEAD_ROW As Long = 11      ' ANALIZ tablo basligi
 Private Const P_HEAD As Long = 6         ' PUAN tablo basligi
@@ -245,23 +245,14 @@ Private Sub KurulumIc()
     wp.Range("A1").Font.Bold = True
     wp.Range("A1").Font.Color = RGB(31, 56, 100)
     wp.Rows(1).RowHeight = 30
-    wp.Range("A5").Value = Tr("ORAN = (g{u}nl{u}k toplam{i} e{s}ik ve {u}st{u} olan g{u}n) " & ChrW(247) & _
-        " (giri{s} yap{i}lan g{u}n).  Giri{s} yap{i}lan g{u}n: o g{u}n o ki{s}iye se{c}ilen grupta 0'dan " & _
-        "b{u}y{u}k saat girilmi{s}.  Se{c}imler ANAL{I}Z sayfas{i}nda.")
+    wp.Range("A5").Value = Tr("ORAN = e{s}ik {u}st{u} g{u}n " & ChrW(247) & " zaman girilen g{u}n.  " & _
+        "E{s}ik {u}st{u} = g{u}nl{u}k toplam e{s}ik ya da {u}st{u}; e{s}ik alt{i} = e{s}i{g}in alt{i}nda.  Zaman girilen g{u}n = {u}st{u} + alt{i}.  (0'dan b{u}y{u}k saat girilen g{u}n) " & _
+        "  Se{c}imler ANAL{I}Z sayfas{i}nda.")
     wp.Range("A5").Font.Italic = True
     wp.Range("A5").Font.Size = 9
     wp.Range("A5").Font.Color = RGB(128, 128, 128)
     wp.Range("A3:A4").Font.Size = 9
-    wp.Cells(P_HEAD, 1).Resize(1, 8).Value = Array("SIRA", "YAKA NO", "AD SOYAD", _
-        Tr("G{I}R{I}{S} YAPILAN G{U}N"), Tr("{ge} E{S}{I}K SAAT G{I}R{I}LEN G{U}N"), "ORAN", _
-        Tr("ORT. G{U}NL{U}K SAAT"), "TOPLAM SAAT")
-    BaslikBoya wp.Cells(P_HEAD, 1).Resize(1, 8)
-    wp.Rows(P_HEAD).RowHeight = 32
-    Dim gen As Variant
-    gen = Array(7, 12, 28, 13, 15, 11, 13, 12)
-    For i = 1 To 8
-        wp.Columns(i).ColumnWidth = gen(i - 1)
-    Next i
+    PuanBaslik wp, 7.5
     Dugme wp, wp.Range("F1"), "Hesapla", "HESAPLA", 90, True
 
     ' ---- dondurma (sayfa etkin olmali)
@@ -660,8 +651,8 @@ Private Sub PuanYaz(ws As Worksheet, s() As Double, ByVal np As Long, ByVal nd A
         ord(y + 1) = t
     Next x
 
-    ws.Cells(P_HEAD, 5).Value = Tr("{ge} ") & Format(esik, "0.0#") & Tr(" SAAT G{I}R{I}LEN G{U}N")
-    ReDim out(1 To np, 1 To 8)
+    PuanBaslik ws, esik
+    ReDim out(1 To np, 1 To 9)
     For r = 1 To np
         i = ord(r)
         out(r, 1) = r
@@ -669,14 +660,15 @@ Private Sub PuanYaz(ws As Worksheet, s() As Double, ByVal np As Long, ByVal nd A
         out(r, 3) = pAd(i)
         out(r, 4) = gG(i)
         out(r, 5) = gE(i)
+        out(r, 6) = gG(i) - gE(i)
         If gG(i) > 0 Then
-            out(r, 6) = oran(i)
-            out(r, 7) = Yuv(tot(i) / gG(i))
+            out(r, 7) = oran(i)
+            out(r, 8) = Yuv(tot(i) / gG(i))
         End If
-        out(r, 8) = Yuv(tot(i))
+        out(r, 9) = Yuv(tot(i))
     Next r
     Dim rg As Range
-    Set rg = ws.Cells(P_HEAD + 1, 1).Resize(np, 8)
+    Set rg = ws.Cells(P_HEAD + 1, 1).Resize(np, 9)
     rg.Value = out
     rg.Font.Name = "Calibri"
     rg.Font.Size = 10
@@ -685,16 +677,20 @@ Private Sub PuanYaz(ws As Worksheet, s() As Double, ByVal np As Long, ByVal nd A
     rg.Columns(1).HorizontalAlignment = xlCenter
     rg.Columns(2).HorizontalAlignment = xlLeft
     rg.Columns(4).HorizontalAlignment = xlCenter
+    rg.Columns(4).Font.Bold = True
     rg.Columns(5).HorizontalAlignment = xlCenter
-    rg.Columns(6).NumberFormat = "0.0%"
-    rg.Columns(6).Font.Bold = True
+    rg.Columns(5).Font.Color = RGB(0, 97, 0)
     rg.Columns(6).HorizontalAlignment = xlCenter
-    rg.Columns(7).NumberFormat = "0.0#"
+    rg.Columns(6).Font.Color = RGB(156, 0, 6)
+    rg.Columns(7).NumberFormat = "0.0%"
+    rg.Columns(7).Font.Bold = True
+    rg.Columns(7).HorizontalAlignment = xlCenter
     rg.Columns(8).NumberFormat = "0.0#"
+    rg.Columns(9).NumberFormat = "0.0#"
     On Error Resume Next
     Dim cs As Object
-    rg.Columns(6).FormatConditions.Delete
-    Set cs = rg.Columns(6).FormatConditions.AddColorScale(3)
+    ws.Range(ws.Cells(P_HEAD + 1, 6), ws.Cells(ws.Rows.Count, 7)).FormatConditions.Delete
+    Set cs = rg.Columns(7).FormatConditions.AddColorScale(3)
     With cs.ColorScaleCriteria(1)
         .Type = xlConditionValueNumber
         .Value = 0
@@ -711,6 +707,23 @@ Private Sub PuanYaz(ws As Worksheet, s() As Double, ByVal np As Long, ByVal nd A
         .FormatColor.Color = RGB(99, 190, 123)
     End With
     On Error GoTo 0
+End Sub
+
+' PUAN baslik satiri (esik metniyle); her hesapta yeniden yazilir
+Private Sub PuanBaslik(ws As Worksheet, ByVal esik As Double)
+    Dim e As String, gen As Variant, i As Long
+    e = Format(esik, "0.0#")
+    ws.Cells(P_HEAD, 1).Resize(1, 9).Value = Array("SIRA", "YAKA NO", "AD SOYAD", _
+        Tr("ZAMAN G{I}R{I}LEN G{U}N (TOPLAM)"), _
+        Tr("E{S}{I}K {U}ST{U} G{U}N ({ge} ") & e & " SAAT)", _
+        Tr("E{S}{I}K ALTI G{U}N (< ") & e & " SAAT)", _
+        "ORAN", Tr("ORT. G{U}NL{U}K SAAT"), "TOPLAM SAAT")
+    BaslikBoya ws.Cells(P_HEAD, 1).Resize(1, 9)
+    ws.Rows(P_HEAD).RowHeight = 32
+    gen = Array(7, 12, 28, 14, 15, 15, 11, 13, 12)
+    For i = 1 To 9
+        ws.Columns(i).ColumnWidth = gen(i - 1)
+    Next i
 End Sub
 
 ' GRUPLAR sayfasinin sagina verideki (gorunen) tezgahlarin listesi: gruba eklemek icin
