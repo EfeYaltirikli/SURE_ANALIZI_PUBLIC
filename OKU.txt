@@ -1,0 +1,67 @@
+SURE ANALIZI 2.0.0  (Excel + makro kodu)   created by EYALTIRIKLI
+=================================================================
+
+KURULUM (bir kere)
+  1. Kendi Excel dosyanizi acin (bos olabilir, ya da SAP ciktisini
+     yapistirdiginiz dosya).
+  2. Alt+F11  ->  Insert  ->  Module.
+  3. MAKRO_KODU.txt dosyasinin TAMAMINI kopyalayip bu modulun icine
+     yapistirin.  (Ilk satir "Option Explicit" olmali.)
+  4. VBA penceresini kapatin.  Alt+F8  ->  Kurulum  ->  Run.
+     Kurulum sayfalari, acilir listeleri ve dugmeleri kendisi kurar:
+       ANALIZ   secimler + tablo   (VERI YUKLE ve HESAPLA dugmeleri)
+       PUAN     kim tezgahi dolu calistiriyor (HESAPLA dugmesi)
+       VERI     SAP ciktisi
+       GRUPLAR  tezgah gruplari (LIECHTI, MAKINO)
+     Dugmelere makro atamaniz gerekmez, Kurulum atar.  Dugme silinirse
+     Kurulum'u tekrar calistirin: veri, grup ve secimler silinmez.
+     (Isterseniz kendi dugmenize de atayabilirsiniz: makro adlari
+      VeriYukle, Hesapla, Kurulum.)
+  5. Dosyayi kaydedin (makro kodu dosyada kalsin diye .xlsm).
+
+VERI
+  - VERI YUKLE: SAP ciktisini (.xls / .xlsx) secin.  VERI sayfasi
+    tamamen silinir, yeni dosyanin verisi yazilir, hesap hemen yapilir.
+  - Ya da SAP ciktisini VERI sayfasina A1'den yapistirin (fotograftaki
+    gibi, oldugu gibi) ve HESAPLA'ya basin.  Kurulum'dan once SAP
+    sayfasi dosyada varsa Kurulum o sayfanin adini VERI yapar.
+  - Okunan sutunlar (baslik metniyle dogrulanir; sutun kaymissa
+    basligindan bulunur, "Sutunlar:" satirinda yazar):
+      C  Kyt tarihi        (giris bu tarihte tamamlanmis sayilir)
+      J  Work ctr          (K Short desc = tezgah tanimi)
+      O  Makina suresi
+      T  Toplam iscilik    (setup iscilik dahil)
+      AB Yaka No           AC Calisan ismi
+  - Aradaki bos satirlar, tekrar eden baslik satirlari, tarihi
+    olmayan satirlar atlanir; son dolu satira kadar HEPSI okunur.
+    Atlananlar ANALIZ'de 9. satirda sayilir.
+
+ANALIZ - secimler (sari hucreler; degistirince HESAPLA'ya basin)
+  Gorunum         Kisi bazli   : satir = kisi (Yaka No + Ad), sutun = tarih
+                  Tezgah bazli : satir = tezgah (Work ctr + tanim), sutun = tarih
+  Sure            Iscilik (T) ya da Makina (O)
+  Tezgah grubu    TUMU / LIECHTI / MAKINO / LIECHTI + MAKINO
+                  Grup secilince yalniz o gruptaki tezgahlara girilen
+                  saatler sayilir (kisi baska tezgaha da girdiyse o saat
+                  dahil edilmez).  LIECHTI + MAKINO = iki grup birlikte.
+  Baslangic/Bitis tarihi   bos = verideki ilk / son tarih
+  Puan esigi (saat)        PUAN sayfasi icin (varsayilan 7,5)
+  Tablo: TOPLAM sutunu, en altta TOPLAM satiri; buyuk toplam ustte.
+
+PUAN
+  Her kisi icin (secilen sure, grup ve tarih araligiyla):
+    GIRIS YAPILAN GUN    = o gun o kisiye 0'dan buyuk saat girilmis gun
+    >= ESIK SAAT GUN     = o gunun toplami esik ya da ustu olan gun
+    ORAN                 = esik ustu gun / giris yapilan gun
+    ORT. GUNLUK SAAT, TOPLAM SAAT
+  Siralama: oran buyukten kucuge.  Renk: %0 kirmizi, %50 sari,
+  %100 yesil.
+
+GRUPLAR
+  1. satir grup adi (A'dan H'ye, arada bos sutun olmasin), altina
+  Work ctr numaralari.  LIECHTI'de SAP fotografindaki 12 tezgah hazir
+  (10297, 10324, 10325, 10326, 10330, 10383, 10457, 10458, 10459,
+  10460, 10506, 10507) - eksik varsa ekleyin.  MAKINO bos: tezgah
+  numaralarini yazin.  J:K sutunlarinda verideki tezgahlar ve
+  tanimlari listelenir (HESAPLA ile yenilenir), oradan kopyalayin.
+  Yeni grup eklerseniz acilir listeye HESAPLA'dan sonra gelir.

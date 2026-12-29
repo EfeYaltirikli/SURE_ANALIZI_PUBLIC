@@ -1,0 +1,1163 @@
+Option Explicit
+
+' SURE ANALIZI 2.0.0 (makrolu Excel)   created by EYALTIRIKLI
+' VERI sayfasindaki SAP ciktisini okur:
+'   C Kyt tarihi   J Work ctr   O Makina suresi   T Toplam iscilik (setup dahil)
+'   AB Yaka no     AC Calisan ismi                  (K Short desc: tezgah tanimi)
+' Sutunlar baslik metniyle dogrulanir; kaymissa basligindan bulunur.
+' Ilk kez: KURULUM makrosunu calistirin (sayfalar + dugmeler kurulur).
+' ANALIZ: kisi ya da tezgah bazli, satir x tarih saat toplami.
+' PUAN:   kisi basina (gunluk toplam >= esik olan gun) / (giris yapilan gun).
+' Kod yalniz ASCII; Turkce harfler Tr() ile yazilir.
+
+Private Const SURUM As String = "2.0.0"
+Private Const BASLIK As String = "SURE ANALIZI"
+Private Const HEAD_ROW As Long = 11      ' ANALIZ tablo basligi
+Private Const P_HEAD As Long = 6         ' PUAN tablo basligi
+Private Const EPS As Double = 0.000000001
+Private Const MAX_DATE_COLS As Long = 4000
+
+' sabit sutunlar (baslik dogrulanamazsa basliktan aranir)
+Private Const C_DATE As Long = 3      ' C
+Private Const C_WC As Long = 10       ' J
+Private Const C_DESC As Long = 11     ' K
+Private Const C_MAC As Long = 15      ' O
+Private Const C_LAB As Long = 20      ' T
+Private Const C_YAKA As Long = 28     ' AB
+Private Const C_AD As Long = 29       ' AC
+
+Public VeriDegisti As Boolean
+
+' ================================================================ dugmeler
+
+Public Sub VeriYukle()
+    Dim f As Variant
+    f = Application.GetOpenFilename("Excel (*.xls;*.xlsx;*.xlsm;*.xlsb;*.htm;*.html;*.mht;*.txt)," & _
+                                    "*.xls;*.xlsx;*.xlsm;*.xlsb;*.htm;*.html;*.mht;*.txt", , _
+                                    Tr("SAP {c}{i}kt{i}s{i}n{i} se{c}in"))
+    If VarType(f) = vbBoolean Then Exit Sub
+    VeriYukleDosya CStr(f)
+    Mesaj Tr("Veri y{u}klendi (eski veri silindi):") & vbCrLf & DosyaKisa(CStr(f)) & vbCrLf & _
+           SonSatir(VeriSayfasi()) & Tr(" sat{i}r.") & vbCrLf & AnalizSayfasi().Range("A9").Value, _
+           vbInformation, BASLIK
+End Sub
+
+' yolu verilen dosyanin verisini VERI sayfasina yazar (oncekini siler) ve hesaplar
+Public Sub VeriYukleDosya(ByVal yol As String)
+    Dim src As Workbook, sh As Worksheet, s As Worksheet, dst As Worksheet
+    Dim r As Long, c As Long, ev As Boolean
+    ev = Application.EnableEvents
+    On Error GoTo hata
+    Application.ScreenUpdating = False
+    Application.EnableEvents = False
+    Application.DisplayAlerts = False
+    Set src = Workbooks.Open(Filename:=yol, ReadOnly:=True, UpdateLinks:=0)
+    Application.DisplayAlerts = True
+    Set sh = Nothing
+    For Each s In src.Worksheets
+        If BaslikSatiri(UstKisim(s)) > 0 Then
+            Set sh = s
+            Exit For
+        End If
+    Next s
+    If sh Is Nothing Then Set sh = src.Worksheets(1)
+    SonHucre sh, r, c
+    KurulumGerekirse
+    Set dst = VeriSayfasi()
+    dst.Cells.Clear
+    If r > 0 And c > 0 Then
+        dst.Range("A1").Resize(r, c).Value = sh.Range(sh.Cells(1, 1), sh.Cells(r, c)).Value
+    End If
+    src.Close SaveChanges:=False
+    Set src = Nothing
+    Application.EnableEvents = ev
+    Hesapla
+    Application.ScreenUpdating = True
+    Exit Sub
+hata:
+    Application.DisplayAlerts = True
+    Application.EnableEvents = ev
+    Application.ScreenUpdating = True
+    If Not src Is Nothing Then src.Close SaveChanges:=False
+    Mesaj Tr("Dosya okunamad{i}:") & vbCrLf & yol & vbCrLf & Err.Description, vbExclamation, BASLIK
+End Sub
+
+' ================================================================ kurulum
+
+' Bir kere calistirin: ANALIZ, PUAN, VERI, GRUPLAR (ve gizli LISTE) sayfalarini,
+' acilir listeleri ve VERI YUKLE / HESAPLA dugmelerini kurar.  Var olan veri,
+' grup listesi ve secimler silinmez; tekrar calistirmak zararsizdir.
+Public Sub Kurulum()
+    Dim ev As Boolean
+    ev = Application.EnableEvents
+    Application.EnableEvents = False
+    Application.ScreenUpdating = False
+    KurulumIc
+    AnalizSayfasi().Activate
+    Application.ScreenUpdating = True
+    Application.EnableEvents = ev
+    Mesaj Tr("Kurulum tamam.  VER{I} Y{U}KLE ile SAP {c}{i}kt{i}s{i}n{i} se{c}in ya da VER{I} sayfas{i}na " & _
+              "yap{i}{s}t{i}r{i}p HESAPLA'ya bas{i}n.  Se{c}imleri de{g}i{s}tirince HESAPLA."), vbInformation, BASLIK
+End Sub
+
+Private Sub KurulumGerekirse()
+    If BuSayfa("analiz", 0) Is Nothing Or BuSayfa("puan", 0) Is Nothing Or _
+       BuSayfa("veri", 0) Is Nothing Or BuSayfa("grup", 0) Is Nothing Or _
+       BuSayfa("liste", 0) Is Nothing Then KurulumIc
+End Sub
+
+Private Sub KurulumIc()
+    Dim wa As Worksheet, wp As Worksheet, wv As Worksheet, wg As Worksheet, wl As Worksheet
+    Dim s As Worksheet, i As Long, aktif As Worksheet
+    Set aktif = ActiveSheet
+
+    ' VERI: yoksa, SAP basligi tasiyan bir sayfa varsa o; yoksa yeni
+    Set wv = BuSayfa("veri", 0)
+    If wv Is Nothing Then
+        For Each s In ThisWorkbook.Worksheets
+            If BaslikSatiri(UstKisim(s)) > 0 Then
+                Set wv = s
+                Exit For
+            End If
+        Next s
+        If Not wv Is Nothing Then wv.Name = "VERI"
+    End If
+    ' ANALIZ: yoksa bos ilk sayfa ya da yeni
+    Set wa = BuSayfa("analiz", 0)
+    If wa Is Nothing Then
+        Set s = ThisWorkbook.Worksheets(1)
+        If Not s Is wv And Application.WorksheetFunction.CountA(s.Cells) = 0 Then
+            Set wa = s
+        Else
+            Set wa = ThisWorkbook.Worksheets.Add(Before:=ThisWorkbook.Worksheets(1))
+        End If
+        wa.Name = "ANALIZ"
+    End If
+    wa.Move Before:=ThisWorkbook.Worksheets(1)
+    Set wp = YeniSayfa("puan", "PUAN", wa)
+    If wv Is Nothing Then Set wv = YeniSayfa("veri", "VERI", wp)
+    Set wg = YeniSayfa("grup", "GRUPLAR", wv)
+    Set wl = YeniSayfa("liste", "LISTE", wg)
+
+    ' ---- LISTE (gizli): acilir liste secenekleri
+    wl.Range("A1").Value = Tr("Ki{s}i bazl{i}")
+    wl.Range("A2").Value = Tr("Tezgah bazl{i}")
+    wl.Range("B1").Value = Tr("{I}{s}{c}ilik (T)")
+    wl.Range("B2").Value = "Makina (O)"
+
+    ' ---- GRUPLAR
+    If Len(Metin(wg.Range("A1").Value)) = 0 Then
+        wg.Range("A1").Value = "LIECHTI"
+        wg.Range("B1").Value = "MAKINO"
+        wg.Range("A2").Resize(12, 1).Value = Application.Transpose(Array(10297, 10324, 10325, 10326, _
+            10330, 10383, 10457, 10458, 10459, 10460, 10506, 10507))
+    End If
+    wg.Range("J1").Value = Tr("VER{I}DEK{I} TEZGAHLAR")
+    wg.Range("K1").Value = "TANIM (Short desc)"
+    wg.Range("M1").Value = Tr("1. sat{i}r grup ad{i} (A'dan H'ye, arada bo{s} s{u}tun olmas{i}n), " & _
+        "alt{i}na Work ctr numaralar{i}.  J:K = verideki tezgahlar (HESAPLA ile yenilenir).")
+    BaslikBoya wg.Range("A1:H1")
+    BaslikBoya wg.Range("J1:K1")
+    wg.Range("M1").Font.Italic = True
+    wg.Range("M1").Font.Color = RGB(128, 128, 128)
+    wg.Columns("A:H").ColumnWidth = 14
+    wg.Columns("I").ColumnWidth = 3
+    wg.Columns("J").ColumnWidth = 16
+    wg.Columns("K").ColumnWidth = 34
+
+    ' ---- VERI
+    If Application.WorksheetFunction.CountA(wv.Cells) = 0 Then
+        wv.Range("A1").Value = Tr("SAP {c}{i}kt{i}s{i}n{i} buraya yap{i}{s}t{i}r{i}n (A1'den, oldu{g}u gibi) " & _
+            "ya da ANAL{I}Z sayfas{i}nda VER{I} Y{U}KLE.")
+    End If
+
+    ' ---- ANALIZ
+    Dim lab As Variant, hnt As Variant, varsay As Variant
+    lab = Array(Tr("G{o}r{u}n{u}m"), Tr("S{u}re"), "Tezgah grubu", Tr("Ba{s}lang{i}{c} tarihi"), _
+                Tr("Biti{s} tarihi"), Tr("Puan e{s}i{g}i (saat)"))
+    hnt = Array(Tr("Ki{s}i bazl{i}: ki{s}i {x} tarih  {x}  Tezgah bazl{i}: tezgah {x} tarih"), _
+                Tr("{I}{s}{c}ilik: T s{u}tunu (Toplam i{s}{c}ilik, setup dahil)  {x}  Makina: O s{u}tunu"), _
+                Tr("Gruplar GRUPLAR sayfas{i}nda; grupta yaln{i}z o tezgahlara girilen saat say{i}l{i}r"), _
+                Tr("Bo{s} = verideki ilk tarih (Kyt tarihi)"), _
+                Tr("Bo{s} = verideki son tarih"), _
+                Tr("PUAN: g{u}nl{u}k toplam{i} bu saat ve {u}st{u} olan g{u}nler"))
+    varsay = Array(Tr("Ki{s}i bazl{i}"), Tr("{I}{s}{c}ilik (T)"), Tr("T{U}M{U}"), Empty, Empty, 7.5)
+    wa.Range("A1").Value = Tr("S{U}RE ANAL{I}Z{I}")
+    wa.Range("A1").Font.Size = 16
+    wa.Range("A1").Font.Bold = True
+    wa.Range("A1").Font.Color = RGB(31, 56, 100)
+    wa.Rows(1).RowHeight = 30
+    wa.Range("F1").Value = "v" & SURUM & Tr("  {x}  created by EYALTIRIKLI")
+    wa.Range("F1").Font.Size = 8
+    wa.Range("F1").Font.Color = RGB(128, 128, 128)
+    For i = 0 To 5
+        With wa.Cells(3 + i, 1)
+            .Value = lab(i)
+            .Font.Bold = True
+            .Interior.Color = RGB(217, 225, 242)
+        End With
+        With wa.Cells(3 + i, 2)
+            If Len(Metin(.Value)) = 0 And Not IsEmpty(varsay(i)) Then .Value = varsay(i)
+            .Font.Bold = True
+            .Interior.Color = RGB(255, 242, 204)
+            .HorizontalAlignment = xlLeft
+        End With
+        With wa.Cells(3 + i, 3)
+            .Value = hnt(i)
+            .Font.Italic = True
+            .Font.Size = 9
+            .Font.Color = RGB(128, 128, 128)
+        End With
+    Next i
+    wa.Range("A3:B8").Borders.LineStyle = xlContinuous
+    wa.Range("A3:B8").Borders.Color = RGB(191, 191, 191)
+    wa.Range("B6:B7").NumberFormat = "dd.mm.yyyy"
+    wa.Range("B8").NumberFormat = "0.0#"
+    wa.Columns("A").ColumnWidth = 14
+    wa.Columns("B").ColumnWidth = 30
+    wa.Columns("C").ColumnWidth = 10
+    wa.Range("A9").Font.Size = 9
+    wa.Range("A9").Font.Color = RGB(64, 64, 64)
+    If Len(Metin(wa.Range("A9").Value)) = 0 Then wa.Range("A9").Value = Tr("Veri yok.")
+    On Error Resume Next
+    With wa.Range("B3").Validation
+        .Delete
+        .Add Type:=xlValidateList, AlertStyle:=xlValidAlertStop, Formula1:="=" & wl.Name & "!$A$1:$A$2"
+    End With
+    With wa.Range("B4").Validation
+        .Delete
+        .Add Type:=xlValidateList, AlertStyle:=xlValidAlertStop, Formula1:="=" & wl.Name & "!$B$1:$B$2"
+    End With
+    On Error GoTo 0
+    Dim gAd() As String, gUye() As Collection, ng As Long
+    GruplariOku gAd, gUye, ng
+    ListeyiGuncelle gAd, ng, wa
+    If Len(Metin(wa.Cells(HEAD_ROW, 1).Value)) = 0 Then
+        wa.Cells(HEAD_ROW, 1).Resize(1, 3).Value = Array("YAKA NO", "AD SOYAD", "TOPLAM")
+        BaslikBoya wa.Cells(HEAD_ROW, 1).Resize(1, 3)
+    End If
+    Dugme wa, wa.Range("C1"), "VeriYukle", Tr("VER{I} Y{U}KLE"), 110, True
+    Dugme wa, wa.Range("D1"), "Hesapla", "HESAPLA", 90, False
+
+    ' ---- PUAN
+    wp.Range("A1").Value = Tr("PUAN  {x}  tezgah{i} dolu {c}al{i}{s}t{i}rma")
+    wp.Range("A1").Font.Size = 16
+    wp.Range("A1").Font.Bold = True
+    wp.Range("A1").Font.Color = RGB(31, 56, 100)
+    wp.Rows(1).RowHeight = 30
+    wp.Range("A5").Value = Tr("ORAN = (g{u}nl{u}k toplam{i} e{s}ik ve {u}st{u} olan g{u}n) " & ChrW(247) & _
+        " (giri{s} yap{i}lan g{u}n).  Giri{s} yap{i}lan g{u}n: o g{u}n o ki{s}iye se{c}ilen grupta 0'dan " & _
+        "b{u}y{u}k saat girilmi{s}.  Se{c}imler ANAL{I}Z sayfas{i}nda.")
+    wp.Range("A5").Font.Italic = True
+    wp.Range("A5").Font.Size = 9
+    wp.Range("A5").Font.Color = RGB(128, 128, 128)
+    wp.Range("A3:A4").Font.Size = 9
+    wp.Cells(P_HEAD, 1).Resize(1, 8).Value = Array("SIRA", "YAKA NO", "AD SOYAD", _
+        Tr("G{I}R{I}{S} YAPILAN G{U}N"), Tr("{ge} E{S}{I}K SAAT G{I}R{I}LEN G{U}N"), "ORAN", _
+        Tr("ORT. G{U}NL{U}K SAAT"), "TOPLAM SAAT")
+    BaslikBoya wp.Cells(P_HEAD, 1).Resize(1, 8)
+    wp.Rows(P_HEAD).RowHeight = 32
+    Dim gen As Variant
+    gen = Array(7, 12, 28, 13, 15, 11, 13, 12)
+    For i = 1 To 8
+        wp.Columns(i).ColumnWidth = gen(i - 1)
+    Next i
+    Dugme wp, wp.Range("F1"), "Hesapla", "HESAPLA", 90, True
+
+    ' ---- dondurma (sayfa etkin olmali)
+    wa.Activate
+    ActiveWindow.FreezePanes = False
+    wa.Cells(HEAD_ROW + 1, 4).Select
+    ActiveWindow.FreezePanes = True
+    wa.Range("B3").Select
+    wp.Activate
+    ActiveWindow.FreezePanes = False
+    wp.Cells(P_HEAD + 1, 4).Select
+    ActiveWindow.FreezePanes = True
+    wp.Range("A1").Select
+    wl.Visible = xlSheetHidden
+    If Not aktif Is Nothing Then
+        If aktif.Visible = xlSheetVisible Then aktif.Activate
+    End If
+End Sub
+
+Private Function YeniSayfa(ByVal onEk As String, ByVal ad As String, sonra As Worksheet) As Worksheet
+    Dim s As Worksheet
+    Set s = BuSayfa(onEk, 0)
+    If s Is Nothing Then
+        Set s = ThisWorkbook.Worksheets.Add(After:=sonra)
+        s.Name = ad
+    End If
+    Set YeniSayfa = s
+End Function
+
+Private Sub BaslikBoya(rg As Range)
+    With rg
+        .Font.Bold = True
+        .Interior.Color = RGB(217, 225, 242)
+        .HorizontalAlignment = xlCenter
+        .VerticalAlignment = xlCenter
+        .WrapText = True
+        .Borders.LineStyle = xlContinuous
+        .Borders.Color = RGB(191, 191, 191)
+    End With
+End Sub
+
+' dugme (eskisi varsa silinir): tiklayinca makro calisir
+Private Sub Dugme(ws As Worksheet, hucre As Range, ByVal makro As String, ByVal yazi As String, _
+                  ByVal gen As Double, ByVal ilk As Boolean)
+    Dim b As Object, i As Long
+    On Error Resume Next
+    For i = ws.Buttons.Count To 1 Step -1
+        If ws.Buttons(i).OnAction Like "*" & makro Then ws.Buttons(i).Delete
+    Next i
+    On Error GoTo 0
+    Set b = ws.Buttons.Add(hucre.Left + 2, hucre.Top + 2, gen, 26)
+    b.OnAction = makro
+    b.Caption = yazi
+    b.Font.Bold = True
+    b.Name = "btn" & makro
+End Sub
+
+' ================================================================ hesap
+
+Public Sub Hesapla()
+    Dim wa As Worksheet, wp As Worksheet, ev As Boolean
+    ev = Application.EnableEvents
+    On Error GoTo hata
+    Application.EnableEvents = False
+    Application.ScreenUpdating = False
+    KurulumGerekirse
+    Set wa = AnalizSayfasi()
+    Set wp = PuanSayfasi()
+    HesaplaIc wa, wp
+    VeriDegisti = False
+    Application.ScreenUpdating = True
+    Application.EnableEvents = ev
+    Exit Sub
+hata:
+    Application.ScreenUpdating = True
+    Application.EnableEvents = ev
+    Mesaj Tr("Hesaplama hatas{i}: ") & Err.Description, vbExclamation, BASLIK
+End Sub
+
+Private Sub HesaplaIc(wa As Worksheet, wp As Worksheet)
+    Dim kisiBazli As Boolean, makina As Boolean, sGrup As String, esik As Double
+    Dim d0 As Long, d1 As Long, notlar As String
+    Dim v As Variant, nr As Long, nc As Long, hr As Long
+    Dim cD As Long, cW As Long, cX As Long, cM As Long, cL As Long, cY As Long, cA As Long
+    Dim cV As Long, sutunNot As String
+
+    ' ---- secimler
+    kisiBazli = (InStr(1, Norm(wa.Range("B3").Value), "tezgah") = 0)
+    makina = (InStr(1, Norm(wa.Range("B4").Value), "makin") > 0)
+    sGrup = Metin(wa.Range("B5").Value)
+    If Not GunOku(wa.Range("B6").Value, d0) Then d0 = 0
+    If Not GunOku(wa.Range("B7").Value, d1) Then d1 = 0
+    If Not Sayi(wa.Range("B8").Value, esik) Then
+        esik = 7.5
+        wa.Range("B8").Value = esik
+    End If
+
+    ' ---- gruplar
+    Dim gAd() As String, gUye() As Collection, ng As Long
+    GruplariOku gAd, gUye, ng
+    ListeyiGuncelle gAd, ng, wa
+    Dim filtre As Collection, grupVar As Boolean, grupYok As String
+    GrupFiltresi sGrup, gAd, gUye, ng, filtre, grupVar, grupYok
+
+    ' ---- veri
+    AnalizTemizle wa, kisiBazli
+    PuanTemizle wp
+    Dim veri As Worksheet
+    Set veri = VeriSayfasi()
+    SonHucre veri, nr, nc
+    If nr < 2 Or nc < 2 Then
+        Bilgi wa, wp, Tr("VER{I} sayfas{i} bo{s}. VER{I} Y{U}KLE ile SAP {c}{i}kt{i}s{i}n{i} se{c}in ya da VER{I} sayfas{i}na yap{i}{s}t{i}r{i}n."), ""
+        Exit Sub
+    End If
+    v = veri.Range(veri.Cells(1, 1), veri.Cells(nr, nc)).Value
+    hr = BaslikSatiri(v)
+    If hr = 0 Then
+        Bilgi wa, wp, Tr("Ba{s}l{i}k sat{i}r{i} bulunamad{i} (Kyt tarihi / Work ctr / Toplam i{s}{c}ilik / Yaka No ba{s}l{i}klar{i} aran{i}yor)."), ""
+        Exit Sub
+    End If
+    cD = SutunBul(v, hr, "date", C_DATE, sutunNot)
+    cW = SutunBul(v, hr, "wc", C_WC, sutunNot)
+    cX = SutunBul(v, hr, "desc", C_DESC, "")
+    cM = SutunBul(v, hr, "mac", C_MAC, sutunNot)
+    cL = SutunBul(v, hr, "lab", C_LAB, sutunNot)
+    cY = SutunBul(v, hr, "yaka", C_YAKA, sutunNot)
+    cA = SutunBul(v, hr, "ad", C_AD, sutunNot)
+    If makina Then cV = cM Else cV = cL
+    If cD = 0 Or cW = 0 Or cV = 0 Or (cY = 0 And cA = 0) Then
+        Bilgi wa, wp, Tr("Zorunlu s{u}tun okunamad{i}.") & sutunNot, ""
+        Exit Sub
+    End If
+
+    ' ---- satirlar
+    Dim pCol As New Collection, wCol As New Collection, dCol As New Collection
+    Dim pYaka() As String, pAd() As String, wNo() As String, wTanim() As String, dSer() As Long
+    Dim np As Long, nw As Long, nd As Long
+    Dim rD() As Long, rP() As Long, rW() As Long, rV() As Double, n As Long
+    Dim i As Long, gun As Long, wc As String, yk As String, ad As String, key As String
+    Dim deger As Double, k As Long
+    Dim nOku As Long, nTarih As Long, nTezgah As Long, nKisi As Long, nTekrar As Long
+    Dim nAralik As Long, nGrup As Long, ilk As Long, son As Long
+    ReDim rD(1 To nr): ReDim rP(1 To nr): ReDim rW(1 To nr): ReDim rV(1 To nr)
+    ReDim pYaka(1 To 16): ReDim pAd(1 To 16): ReDim wNo(1 To 16): ReDim wTanim(1 To 16)
+    ReDim dSer(1 To 16)
+
+    For i = hr + 1 To nr
+        If BosSatir(v, i, cD, cW, cV, cY, cA) Then GoTo sonraki
+        If Not GunOku(v(i, cD), gun) Then
+            If AlanTuru(Metin(v(i, cD))) = "date" Then nTekrar = nTekrar + 1 Else nTarih = nTarih + 1
+            GoTo sonraki
+        End If
+        wc = Anahtar(v(i, cW))
+        If Len(wc) = 0 Then nTezgah = nTezgah + 1: GoTo sonraki
+        If cY > 0 Then yk = Anahtar(v(i, cY)) Else yk = ""
+        If cA > 0 Then ad = Metin(v(i, cA)) Else ad = ""
+        If Len(yk) = 0 And Len(ad) = 0 Then nKisi = nKisi + 1: GoTo sonraki
+        nOku = nOku + 1
+        If ilk = 0 Or gun < ilk Then ilk = gun
+        If gun > son Then son = gun
+        If (d0 > 0 And gun < d0) Or (d1 > 0 And gun > d1) Then nAralik = nAralik + 1: GoTo sonraki
+        If grupVar Then
+            If Bul(filtre, "G" & wc) = 0 Then nGrup = nGrup + 1: GoTo sonraki
+        End If
+        If Not Sayi(v(i, cV), deger) Then deger = 0
+
+        ' kisi
+        If Len(yk) > 0 Then key = "Y" & yk Else key = "N" & LCase$(ad)
+        k = Bul(pCol, key)
+        If k = 0 Then
+            np = np + 1
+            If np > UBound(pYaka) Then ReDim Preserve pYaka(1 To np * 2): ReDim Preserve pAd(1 To np * 2)
+            pYaka(np) = yk: pAd(np) = ad
+            pCol.Add np, key
+            k = np
+        ElseIf Len(pAd(k)) = 0 Then
+            pAd(k) = ad
+        End If
+        n = n + 1
+        rP(n) = k
+        ' tezgah
+        k = Bul(wCol, "W" & wc)
+        If k = 0 Then
+            nw = nw + 1
+            If nw > UBound(wNo) Then ReDim Preserve wNo(1 To nw * 2): ReDim Preserve wTanim(1 To nw * 2)
+            wNo(nw) = wc
+            If cX > 0 Then wTanim(nw) = Metin(v(i, cX))
+            wCol.Add nw, "W" & wc
+            k = nw
+        ElseIf Len(wTanim(k)) = 0 And cX > 0 Then
+            wTanim(k) = Metin(v(i, cX))
+        End If
+        rW(n) = k
+        ' tarih
+        If Bul(dCol, "D" & gun) = 0 Then
+            nd = nd + 1
+            If nd > UBound(dSer) Then ReDim Preserve dSer(1 To nd * 2)
+            dSer(nd) = gun
+            dCol.Add nd, "D" & gun
+        End If
+        rD(n) = gun
+        rV(n) = deger
+sonraki:
+    Next i
+
+    ' ---- ozet metni
+    Dim ozet As String, atl As String
+    ozet = "Veri: " & nOku & Tr(" giri{s}")
+    If ilk > 0 Then ozet = ozet & " (" & Tarih(ilk) & Tr(" {-} ") & Tarih(son) & ")"
+    ozet = ozet & Tr(" {x} G{o}r{u}nen: ") & n & Tr(" giri{s}")
+    If nAralik > 0 Then ozet = ozet & ", " & nAralik & Tr(" tarih aral{i}{g}{i} d{i}{s}{i}nda")
+    If nGrup > 0 Then ozet = ozet & ", " & nGrup & Tr(" grup d{i}{s}{i}nda")
+    If nTarih > 0 Then atl = atl & ", tarihi okunamayan " & nTarih
+    If nTezgah > 0 Then atl = atl & Tr(", work ctr bo{s} ") & nTezgah
+    If nKisi > 0 Then atl = atl & Tr(", ki{s}i bo{s} ") & nKisi
+    If nTekrar > 0 Then atl = atl & Tr(", tekrar ba{s}l{i}k ") & nTekrar
+    If Len(atl) > 0 Then ozet = ozet & Tr(" {x} Atlanan sat{i}r: ") & Mid$(atl, 3)
+    ozet = ozet & Tr(" {x} S{u}tunlar: Tarih ") & Harf(cD) & ", Tezgah " & Harf(cW) & _
+           ", Makina " & Harf(cM) & Tr(", {I}{s}{c}ilik ") & Harf(cL) & ", Yaka " & Harf(cY) & _
+           ", Ad " & Harf(cA) & sutunNot
+    If Len(grupYok) > 0 Then ozet = ozet & Tr(" {x} D{I}KKAT: ") & grupYok
+    Dim ayar As String
+    ayar = Tr("S{u}re: ") & IIf(makina, "Makina (" & Harf(cM) & ")", Tr("{I}{s}{c}ilik (") & Harf(cL) & ")") & _
+           Tr(" {x} Grup: ") & IIf(grupVar, sGrup, Tr("T{U}M{U}")) & _
+           Tr(" {x} Tarih: ") & IIf(d0 > 0, Tarih(d0), "ilk") & Tr(" {-} ") & IIf(d1 > 0, Tarih(d1), "son") & _
+           Tr(" {x} E{s}ik: {ge} ") & Format(esik, "0.0#") & " saat"
+    If n = 0 Then
+        Bilgi wa, wp, ozet & Tr(" {x} Se{c}ime uyan giri{s} yok."), ayar
+        Exit Sub
+    End If
+
+    ' ---- tarihleri sirala, toplamlari kur
+    SiralaLong dSer, nd
+    Dim dIdx As New Collection
+    For i = 1 To nd
+        dIdx.Add i, "D" & dSer(i)
+    Next i
+    Dim pSum() As Double, wSum() As Double, col As Long
+    ReDim pSum(1 To np, 1 To nd)
+    ReDim wSum(1 To nw, 1 To nd)
+    For i = 1 To n
+        col = dIdx("D" & rD(i))
+        pSum(rP(i), col) = pSum(rP(i), col) + rV(i)
+        wSum(rW(i), col) = wSum(rW(i), col) + rV(i)
+    Next i
+
+    If kisiBazli Then
+        MatrisYaz wa, pSum, np, nd, dSer, pYaka, pAd, True
+    Else
+        MatrisYaz wa, wSum, nw, nd, dSer, wNo, wTanim, False
+    End If
+    PuanYaz wp, pSum, np, nd, pYaka, pAd, esik
+    GrupTezgahListesi wNo, wTanim, nw
+    Bilgi wa, wp, ozet, ayar
+End Sub
+
+' ================================================================ cikti
+
+Private Sub AnalizTemizle(wa As Worksheet, ByVal kisiBazli As Boolean)
+    wa.Range(wa.Rows(HEAD_ROW), wa.Rows(wa.Rows.Count)).Clear
+    wa.Range(wa.Columns(4), wa.Columns(wa.Columns.Count)).ColumnWidth = 10.5
+End Sub
+
+Private Sub PuanTemizle(wp As Worksheet)
+    wp.Range(wp.Rows(P_HEAD + 1), wp.Rows(wp.Rows.Count)).Clear
+End Sub
+
+Private Sub Bilgi(wa As Worksheet, wp As Worksheet, ByVal ozet As String, ByVal ayar As String)
+    wa.Range("A9").Value = ozet
+    wp.Range("A3").Value = ayar
+    wp.Range("A4").Value = ozet
+End Sub
+
+Private Sub MatrisYaz(ws As Worksheet, s() As Double, ByVal ne As Long, ByVal nd As Long, _
+                      dSer() As Long, a1() As String, a2() As String, ByVal kisiBazli As Boolean)
+    Dim ord() As Long, tot() As Double, dt() As Double, out() As Variant
+    Dim i As Long, j As Long, r As Long, nCol As Long, grand As Double
+    If nd > MAX_DATE_COLS Then nd = MAX_DATE_COLS
+    ReDim tot(1 To ne)
+    ReDim dt(1 To nd)
+    For i = 1 To ne
+        For j = 1 To nd
+            tot(i) = tot(i) + s(i, j)
+            dt(j) = dt(j) + s(i, j)
+        Next j
+        grand = grand + tot(i)
+    Next i
+    ' sira: toplam buyukten kucuge, esitse ada gore
+    ReDim ord(1 To ne)
+    For i = 1 To ne
+        ord(i) = i
+    Next i
+    Dim x As Long, y As Long, t As Long
+    For x = 2 To ne
+        t = ord(x)
+        y = x - 1
+        Do While y >= 1
+            If Once(tot(t), a2(t) & a1(t), tot(ord(y)), a2(ord(y)) & a1(ord(y))) Then
+                ord(y + 1) = ord(y)
+                y = y - 1
+            Else
+                Exit Do
+            End If
+        Loop
+        ord(y + 1) = t
+    Next x
+
+    nCol = nd + 3
+    ReDim out(1 To ne + 2, 1 To nCol)
+    If kisiBazli Then
+        out(1, 1) = "YAKA NO": out(1, 2) = "AD SOYAD"
+    Else
+        out(1, 1) = Tr("TEZGAH (WORK CTR)"): out(1, 2) = "TANIM"
+    End If
+    out(1, 3) = "TOPLAM"
+    For j = 1 To nd
+        out(1, j + 3) = CDate(dSer(j))
+    Next j
+    For r = 1 To ne
+        i = ord(r)
+        out(r + 1, 1) = a1(i)
+        out(r + 1, 2) = a2(i)
+        out(r + 1, 3) = Yuv(tot(i))
+        For j = 1 To nd
+            If Abs(s(i, j)) > EPS Then out(r + 1, j + 3) = Yuv(s(i, j))
+        Next j
+    Next r
+    out(ne + 2, 1) = "TOPLAM"
+    out(ne + 2, 3) = Yuv(grand)
+    For j = 1 To nd
+        If Abs(dt(j)) > EPS Then out(ne + 2, j + 3) = Yuv(dt(j))
+    Next j
+
+    Dim rg As Range
+    Set rg = ws.Cells(HEAD_ROW, 1).Resize(ne + 2, nCol)
+    ws.Cells(HEAD_ROW + 1, 1).Resize(ne, 1).NumberFormat = "General"
+    rg.Value = out
+    rg.Font.Name = "Calibri"
+    rg.Font.Size = 10
+    rg.Borders.LineStyle = xlContinuous
+    rg.Borders.Color = RGB(191, 191, 191)
+    With rg.Rows(1)
+        .Font.Bold = True
+        .Interior.Color = RGB(217, 225, 242)
+        .HorizontalAlignment = xlCenter
+        .VerticalAlignment = xlCenter
+        .WrapText = True
+    End With
+    ws.Rows(HEAD_ROW).RowHeight = 30
+    ws.Cells(HEAD_ROW, 4).Resize(1, nd).NumberFormat = "dd.mm.yyyy"
+    ws.Cells(HEAD_ROW + 1, 3).Resize(ne + 1, nd + 1).NumberFormat = "0.0#"
+    ws.Cells(HEAD_ROW + 1, 1).Resize(ne + 1, 1).HorizontalAlignment = xlLeft
+    With ws.Cells(HEAD_ROW + 1, 3).Resize(ne + 1, 1)
+        .Font.Bold = True
+        .Interior.Color = RGB(242, 242, 242)
+    End With
+    With rg.Rows(ne + 2)
+        .Font.Bold = True
+        .Interior.Color = RGB(242, 242, 242)
+        .Borders(xlEdgeTop).Weight = xlMedium
+    End With
+End Sub
+
+Private Sub PuanYaz(ws As Worksheet, s() As Double, ByVal np As Long, ByVal nd As Long, _
+                    pYaka() As String, pAd() As String, ByVal esik As Double)
+    Dim gG() As Long, gE() As Long, tot() As Double, oran() As Double, ord() As Long
+    Dim i As Long, j As Long, r As Long, out() As Variant
+    ReDim gG(1 To np): ReDim gE(1 To np): ReDim tot(1 To np): ReDim oran(1 To np)
+    For i = 1 To np
+        For j = 1 To nd
+            If s(i, j) > EPS Then
+                gG(i) = gG(i) + 1
+                tot(i) = tot(i) + s(i, j)
+                If s(i, j) >= esik - EPS Then gE(i) = gE(i) + 1
+            End If
+        Next j
+        If gG(i) > 0 Then oran(i) = gE(i) / gG(i)
+    Next i
+    ' sira: oran, esik ustu gun, toplam (buyukten kucuge)
+    ReDim ord(1 To np)
+    For i = 1 To np
+        ord(i) = i
+    Next i
+    Dim x As Long, y As Long, t As Long
+    For x = 2 To np
+        t = ord(x)
+        y = x - 1
+        Do While y >= 1
+            If PuanOnce(oran(t), gE(t), tot(t), oran(ord(y)), gE(ord(y)), tot(ord(y))) Then
+                ord(y + 1) = ord(y)
+                y = y - 1
+            Else
+                Exit Do
+            End If
+        Loop
+        ord(y + 1) = t
+    Next x
+
+    ws.Cells(P_HEAD, 5).Value = Tr("{ge} ") & Format(esik, "0.0#") & Tr(" SAAT G{I}R{I}LEN G{U}N")
+    ReDim out(1 To np, 1 To 8)
+    For r = 1 To np
+        i = ord(r)
+        out(r, 1) = r
+        out(r, 2) = pYaka(i)
+        out(r, 3) = pAd(i)
+        out(r, 4) = gG(i)
+        out(r, 5) = gE(i)
+        If gG(i) > 0 Then
+            out(r, 6) = oran(i)
+            out(r, 7) = Yuv(tot(i) / gG(i))
+        End If
+        out(r, 8) = Yuv(tot(i))
+    Next r
+    Dim rg As Range
+    Set rg = ws.Cells(P_HEAD + 1, 1).Resize(np, 8)
+    rg.Value = out
+    rg.Font.Name = "Calibri"
+    rg.Font.Size = 10
+    rg.Borders.LineStyle = xlContinuous
+    rg.Borders.Color = RGB(191, 191, 191)
+    rg.Columns(1).HorizontalAlignment = xlCenter
+    rg.Columns(2).HorizontalAlignment = xlLeft
+    rg.Columns(4).HorizontalAlignment = xlCenter
+    rg.Columns(5).HorizontalAlignment = xlCenter
+    rg.Columns(6).NumberFormat = "0.0%"
+    rg.Columns(6).Font.Bold = True
+    rg.Columns(6).HorizontalAlignment = xlCenter
+    rg.Columns(7).NumberFormat = "0.0#"
+    rg.Columns(8).NumberFormat = "0.0#"
+    On Error Resume Next
+    Dim cs As Object
+    rg.Columns(6).FormatConditions.Delete
+    Set cs = rg.Columns(6).FormatConditions.AddColorScale(3)
+    With cs.ColorScaleCriteria(1)
+        .Type = xlConditionValueNumber
+        .Value = 0
+        .FormatColor.Color = RGB(248, 105, 107)
+    End With
+    With cs.ColorScaleCriteria(2)
+        .Type = xlConditionValueNumber
+        .Value = 0.5
+        .FormatColor.Color = RGB(255, 235, 132)
+    End With
+    With cs.ColorScaleCriteria(3)
+        .Type = xlConditionValueNumber
+        .Value = 1
+        .FormatColor.Color = RGB(99, 190, 123)
+    End With
+    On Error GoTo 0
+End Sub
+
+' GRUPLAR sayfasinin sagina verideki (gorunen) tezgahlarin listesi: gruba eklemek icin
+Private Sub GrupTezgahListesi(wNo() As String, wTanim() As String, ByVal nw As Long)
+    Dim wg As Worksheet, out() As Variant, i As Long
+    Set wg = GrupSayfasi()
+    If wg Is Nothing Then Exit Sub
+    wg.Range("J2:K" & wg.Rows.Count).ClearContents
+    If nw = 0 Then Exit Sub
+    ReDim out(1 To nw, 1 To 2)
+    For i = 1 To nw
+        out(i, 1) = wNo(i)
+        out(i, 2) = wTanim(i)
+    Next i
+    wg.Range("J2").Resize(nw, 2).Value = out
+    wg.Range("J2").Resize(nw, 2).Sort Key1:=wg.Range("J2"), Order1:=xlAscending, Header:=xlNo
+End Sub
+
+' ================================================================ gruplar
+
+Private Sub GruplariOku(gAd() As String, gUye() As Collection, ng As Long)
+    Dim wg As Worksheet, c As Long, r As Long, son As Long, ad As String, k As String
+    ng = 0
+    ReDim gAd(1 To 1)
+    ReDim gUye(1 To 1)
+    Set wg = GrupSayfasi()
+    If wg Is Nothing Then Exit Sub
+    For c = 1 To 8                     ' gruplar A..H (J:K verideki tezgah listesi)
+        ad = Metin(wg.Cells(1, c).Value)
+        If Len(ad) = 0 Then Exit For
+        ng = ng + 1
+        ReDim Preserve gAd(1 To ng)
+        ReDim Preserve gUye(1 To ng)
+        gAd(ng) = ad
+        Set gUye(ng) = New Collection
+        son = wg.Cells(wg.Rows.Count, c).End(xlUp).Row
+        For r = 2 To son
+            k = Anahtar(wg.Cells(r, c).Value)
+            If Len(k) > 0 Then
+                If Bul(gUye(ng), "G" & k) = 0 Then gUye(ng).Add 1, "G" & k
+            End If
+        Next r
+    Next c
+End Sub
+
+' secime gore tezgah filtresi: TUMU / bir grup / "A + B" (birlesim)
+Private Sub GrupFiltresi(ByVal sGrup As String, gAd() As String, gUye() As Collection, ByVal ng As Long, _
+                         filtre As Collection, grupVar As Boolean, grupYok As String)
+    Dim parca As Variant, i As Long, bulundu As Boolean, it As Variant, k As String
+    Set filtre = New Collection
+    grupVar = False
+    If Len(Norm(sGrup)) = 0 Or Norm(sGrup) = "tumu" Or Norm(sGrup) = "hepsi" Then Exit Sub
+    grupVar = True
+    For Each parca In Split(sGrup, "+")
+        If Len(Norm(parca)) > 0 Then
+            bulundu = False
+            For i = 1 To ng
+                If Norm(gAd(i)) = Norm(parca) Then
+                    bulundu = True
+                    GrupEkle filtre, gUye(i), gAd(i), grupYok
+                End If
+            Next i
+            If Not bulundu Then grupYok = grupYok & Tr(" '") & Trim$(CStr(parca)) & _
+                                Tr("' grubu GRUPLAR sayfas{i}nda yok.")
+        End If
+    Next parca
+End Sub
+
+Private Sub GrupEkle(filtre As Collection, uye As Collection, ByVal ad As String, grupYok As String)
+    ' Collection anahtarlari okunamadigi icin uyeler GRUPLAR sayfasindan tekrar okunur
+    Dim wg As Worksheet, c As Long, r As Long, son As Long, k As String
+    Set wg = GrupSayfasi()
+    For c = 1 To 8
+        If Norm(wg.Cells(1, c).Value) = Norm(ad) Then
+            son = wg.Cells(wg.Rows.Count, c).End(xlUp).Row
+            For r = 2 To son
+                k = Anahtar(wg.Cells(r, c).Value)
+                If Len(k) > 0 Then
+                    If Bul(filtre, "G" & k) = 0 Then filtre.Add 1, "G" & k
+                End If
+            Next r
+        End If
+    Next c
+    If uye.Count = 0 Then grupYok = grupYok & " '" & ad & Tr("' grubunda tezgah yok.")
+End Sub
+
+' LISTE sayfasi C sutunu: grup secenekleri; ANALIZ!B5 acilir listesi buna bakar
+Private Sub ListeyiGuncelle(gAd() As String, ByVal ng As Long, wa As Worksheet)
+    Dim wl As Worksheet, i As Long, n As Long, hep As String
+    Set wl = BuSayfa("liste", 0)
+    If wl Is Nothing Then Exit Sub
+    wl.Range("C1:C40").ClearContents
+    n = 1
+    wl.Range("C1").Value = Tr("T{U}M{U}")
+    For i = 1 To ng
+        n = n + 1
+        wl.Cells(n, 3).Value = gAd(i)
+        If i > 1 Then hep = hep & " + "
+        hep = hep & gAd(i)
+    Next i
+    If ng >= 2 Then
+        n = n + 1
+        wl.Cells(n, 3).Value = hep
+    End If
+    On Error Resume Next
+    With wa.Range("B5").Validation
+        .Delete
+        .Add Type:=xlValidateList, AlertStyle:=xlValidAlertWarning, _
+             Formula1:="=" & wl.Name & "!$C$1:$C$" & n
+        .InCellDropdown = True
+    End With
+    On Error GoTo 0
+End Sub
+
+' ================================================================ sayfalar
+
+Private Function AnalizSayfasi() As Worksheet
+    Set AnalizSayfasi = BuSayfa("analiz", 1)
+End Function
+
+Private Function PuanSayfasi() As Worksheet
+    Set PuanSayfasi = BuSayfa("puan", 2)
+End Function
+
+Private Function VeriSayfasi() As Worksheet
+    Set VeriSayfasi = BuSayfa("veri", 3)
+End Function
+
+Private Function GrupSayfasi() As Worksheet
+    Set GrupSayfasi = BuSayfa("grup", 0)
+End Function
+
+Private Function BuSayfa(ByVal onEk As String, ByVal sira As Long) As Worksheet
+    Dim s As Worksheet
+    For Each s In ThisWorkbook.Worksheets
+        If InStr(1, Norm(s.Name), onEk) = 1 Then
+            Set BuSayfa = s
+            Exit Function
+        End If
+    Next s
+    If sira > 0 Then Set BuSayfa = ThisWorkbook.Worksheets(sira)
+End Function
+
+' ================================================================ okuma
+
+Private Function UstKisim(s As Worksheet) As Variant
+    UstKisim = s.Range("A1:BZ40").Value
+End Function
+
+Private Sub SonHucre(sh As Worksheet, r As Long, c As Long)
+    Dim f As Range
+    r = 0: c = 0
+    Set f = sh.Cells.Find(What:="*", After:=sh.Cells(1, 1), LookIn:=xlFormulas, _
+                          SearchOrder:=xlByRows, SearchDirection:=xlPrevious)
+    If f Is Nothing Then Exit Sub
+    r = f.Row
+    Set f = sh.Cells.Find(What:="*", After:=sh.Cells(1, 1), LookIn:=xlFormulas, _
+                          SearchOrder:=xlByColumns, SearchDirection:=xlPrevious)
+    c = f.Column
+End Sub
+
+Private Function SonSatir(sh As Worksheet) As Long
+    Dim c As Long
+    SonHucre sh, SonSatir, c
+End Function
+
+' baslik satiri: ilk 40 satirda en cok alan adini tasiyan (en az 3)
+Private Function BaslikSatiri(v As Variant) As Long
+    Dim r As Long, c As Long, en As Long, say As Long, t As String, gor As String
+    For r = 1 To Application.Min(40, UBound(v, 1))
+        say = 0: gor = "|"
+        For c = 1 To UBound(v, 2)
+            t = AlanTuru(Metin(v(r, c)))
+            If Len(t) > 0 And t <> "desc" Then
+                If InStr(1, gor, "|" & t & "|") = 0 Then
+                    say = say + 1
+                    gor = gor & t & "|"
+                End If
+            End If
+        Next c
+        If say > en Then
+            en = say
+            BaslikSatiri = r
+        End If
+    Next r
+    If en < 3 Then BaslikSatiri = 0
+End Function
+
+' baslik metni hangi alan?  (Norm: kucuk harf, Turkce harfler sade, yalniz a-z0-9)
+Private Function AlanTuru(ByVal h As String) As String
+    Dim n As String
+    n = Norm(h)
+    If Len(n) = 0 Then Exit Function
+    If Bas(n, "kyttar") Or Bas(n, "kayittar") Or n = "tarih" Then
+        AlanTuru = "date"
+    ElseIf Bas(n, "workctr") Or Bas(n, "workcent") Or Bas(n, "isyeri") Or Bas(n, "tezgah") Then
+        AlanTuru = "wc"
+    ElseIf Bas(n, "toplamis") Then
+        AlanTuru = "lab"
+    ElseIf Bas(n, "makinas") Or Bas(n, "makines") Or n = "makina" Or n = "makine" Or Bas(n, "machinet") Then
+        AlanTuru = "mac"
+    ElseIf Bas(n, "yaka") Or Bas(n, "sicil") Then
+        AlanTuru = "yaka"
+    ElseIf Bas(n, "nameof") Or n = "name" Or Bas(n, "calisan") Or Bas(n, "isim") Or Bas(n, "adsoyad") Then
+        AlanTuru = "ad"
+    ElseIf Bas(n, "shortdesc") Or Bas(n, "kisatanim") Or Bas(n, "aciklama") Then
+        AlanTuru = "desc"
+    End If
+End Function
+
+Private Function SutunBul(v As Variant, ByVal hr As Long, ByVal alan As String, ByVal sabit As Long, _
+                          ByRef notlar As String) As Long
+    Dim c As Long, h As String
+    If sabit <= UBound(v, 2) Then
+        h = Metin(v(hr, sabit))
+        If AlanTuru(h) = alan Then
+            SutunBul = sabit
+            Exit Function
+        End If
+    End If
+    For c = 1 To UBound(v, 2)
+        If AlanTuru(Metin(v(hr, c))) = alan Then
+            SutunBul = c
+            If alan <> "desc" Then notlar = notlar & " (" & AlanAdi(alan) & " " & Harf(sabit) & _
+                Tr(" s{u}tununda de{g}il, '") & Metin(v(hr, c)) & Tr("' ba{s}l{i}{g}{i}yla ") & Harf(c) & _
+                Tr(" s{u}tunundan okundu)")
+            Exit Function
+        End If
+    Next c
+    If sabit <= UBound(v, 2) Then
+        If Len(h) = 0 Then
+            SutunBul = sabit
+            Exit Function
+        End If
+    End If
+    If alan <> "desc" Then notlar = notlar & " (" & AlanAdi(alan) & " " & Harf(sabit) & _
+        Tr(" s{u}tununda '") & h & Tr("' yaz{i}yor, okunmad{i})")
+End Function
+
+Private Function AlanAdi(ByVal alan As String) As String
+    Select Case alan
+        Case "date": AlanAdi = "Kyt tarihi"
+        Case "wc": AlanAdi = "Work ctr"
+        Case "mac": AlanAdi = Tr("Makina s{u}resi")
+        Case "lab": AlanAdi = Tr("Toplam i{s}{c}ilik")
+        Case "yaka": AlanAdi = "Yaka no"
+        Case "ad": AlanAdi = Tr("{C}al{i}{s}an ismi")
+        Case Else: AlanAdi = alan
+    End Select
+End Function
+
+Private Function BosSatir(v As Variant, ByVal i As Long, ParamArray cols() As Variant) As Boolean
+    Dim c As Variant
+    For Each c In cols
+        If c > 0 Then
+            If Len(Metin(v(i, c))) > 0 Then Exit Function
+        End If
+    Next c
+    BosSatir = True
+End Function
+
+' ================================================================ yardimcilar
+
+Private Function Tr(ByVal s As String) As String
+    s = Replace(s, "{I}", ChrW(304)): s = Replace(s, "{i}", ChrW(305))
+    s = Replace(s, "{S}", ChrW(350)): s = Replace(s, "{s}", ChrW(351))
+    s = Replace(s, "{C}", ChrW(199)): s = Replace(s, "{c}", ChrW(231))
+    s = Replace(s, "{G}", ChrW(286)): s = Replace(s, "{g}", ChrW(287))
+    s = Replace(s, "{U}", ChrW(220)): s = Replace(s, "{u}", ChrW(252))
+    s = Replace(s, "{O}", ChrW(214)): s = Replace(s, "{o}", ChrW(246))
+    s = Replace(s, "{ge}", ChrW(8805)): s = Replace(s, "{-}", ChrW(8211))
+    s = Replace(s, "{x}", ChrW(183))
+    Tr = s
+End Function
+
+' mesaj kutusu: Turkce harfler sade (MsgBox her Excel'de Unicode gostermiyor)
+Private Sub Mesaj(ByVal t As String, ByVal tip As VbMsgBoxStyle, ByVal bas_ As String)
+    Dim a As Variant, b As Variant, i As Long
+    a = Array(304, 305, 350, 351, 199, 231, 286, 287, 220, 252, 214, 246, 183, 8211, 8805, 247)
+    b = Array("I", "i", "S", "s", "C", "c", "G", "g", "U", "u", "O", "o", "-", "-", ">=", "/")
+    For i = 0 To UBound(a)
+        t = Replace(t, ChrW(a(i)), b(i))
+    Next i
+    MsgBox t, tip, bas_
+End Sub
+
+Private Function Metin(ByVal x As Variant) As String
+    If IsError(x) Or IsEmpty(x) Or IsNull(x) Then Exit Function
+    If IsArray(x) Then Exit Function
+    If VarType(x) = vbDate Then
+        Metin = Format(x, "dd.mm.yyyy")
+    Else
+        Metin = Trim$(CStr(x))
+    End If
+End Function
+
+Private Function Norm(ByVal x As Variant) As String
+    Dim s As String, i As Long, ch As String
+    s = Metin(x)
+    s = Replace(s, ChrW(304), "i"): s = Replace(s, ChrW(305), "i")
+    s = Replace(s, ChrW(350), "s"): s = Replace(s, ChrW(351), "s")
+    s = Replace(s, ChrW(199), "c"): s = Replace(s, ChrW(231), "c")
+    s = Replace(s, ChrW(286), "g"): s = Replace(s, ChrW(287), "g")
+    s = Replace(s, ChrW(220), "u"): s = Replace(s, ChrW(252), "u")
+    s = Replace(s, ChrW(214), "o"): s = Replace(s, ChrW(246), "o")
+    s = LCase$(s)
+    For i = 1 To Len(s)
+        ch = Mid$(s, i, 1)
+        If ch Like "[a-z0-9]" Then Norm = Norm & ch
+    Next i
+End Function
+
+Private Function Bas(ByVal s As String, ByVal on_ As String) As Boolean
+    Bas = (Left$(s, Len(on_)) = on_)
+End Function
+
+' tezgah / yaka anahtari: 10297, "10297", 10297.0 hepsi "10297"
+Private Function Anahtar(ByVal x As Variant) As String
+    Dim d As Double
+    Select Case VarType(x)
+        Case vbInteger, vbLong, vbSingle, vbDouble, vbCurrency, vbDecimal, vbByte, 20
+            d = CDbl(x)
+            If Abs(d - Fix(d)) < EPS Then Anahtar = Format(d, "0") Else Anahtar = Trim$(CStr(x))
+        Case Else
+            Anahtar = Metin(x)
+            If Right$(Anahtar, 2) = ".0" Then Anahtar = Left$(Anahtar, Len(Anahtar) - 2)
+    End Select
+End Function
+
+Private Function Sayi(ByVal x As Variant, ByRef d As Double) As Boolean
+    Dim s As String
+    If IsError(x) Then Exit Function
+    Select Case VarType(x)
+        Case vbInteger, vbLong, vbSingle, vbDouble, vbCurrency, vbDecimal, vbByte, 20
+            d = CDbl(x)
+            Sayi = True
+        Case vbString
+            s = Replace(Trim$(x), ",", ".")
+            If Len(s) = 0 Then Exit Function
+            If s Like "*[!0-9.eE+-]*" Then Exit Function
+            If Not s Like "*[0-9]*" Then Exit Function
+            d = Val(s)
+            Sayi = True
+    End Select
+End Function
+
+' tarih: gercek tarih, tarih seri numarasi ya da "15.01.2026" / "2026-01-15" metni
+Private Function GunOku(ByVal x As Variant, ByRef g As Long) As Boolean
+    Dim s As String, p() As String, a As Long, b As Long, c As Long, dd As Double
+    If IsError(x) Or IsEmpty(x) Then Exit Function
+    Select Case VarType(x)
+        Case vbDate
+            g = CLng(Int(CDbl(x)))
+            GunOku = True
+        Case vbInteger, vbLong, vbSingle, vbDouble, vbCurrency, vbDecimal, 20
+            dd = CDbl(x)
+            If dd > 20000 And dd < 80000 Then
+                g = CLng(Int(dd))
+                GunOku = True
+            End If
+        Case vbString
+            s = Trim$(x)
+            If InStr(s, " ") > 0 Then s = Left$(s, InStr(s, " ") - 1)
+            s = Replace(Replace(s, "/", "."), "-", ".")
+            p = Split(s, ".")
+            If UBound(p) <> 2 Then Exit Function
+            If Not (p(0) Like "#*" And p(1) Like "#*" And p(2) Like "#*") Then Exit Function
+            If p(0) & p(1) & p(2) Like "*[!0-9]*" Then Exit Function
+            If Len(p(0)) = 4 Then
+                a = CLng(p(2)): b = CLng(p(1)): c = CLng(p(0))     ' yyyy.mm.dd
+            Else
+                a = CLng(p(0)): b = CLng(p(1)): c = CLng(p(2))     ' dd.mm.yyyy
+            End If
+            If c < 100 Then c = c + 2000
+            If b < 1 Or b > 12 Or a < 1 Or a > 31 Or c < 1990 Or c > 2100 Then Exit Function
+            If Day(DateSerial(c, b, a)) <> a Then Exit Function
+            g = CLng(DateSerial(c, b, a))
+            GunOku = True
+    End Select
+End Function
+
+Private Function Bul(c As Collection, ByVal k As String) As Long
+    On Error Resume Next
+    Bul = c(k)
+    If Err.Number <> 0 Then Bul = 0
+    Err.Clear
+End Function
+
+Private Sub SiralaLong(a() As Long, ByVal n As Long)
+    Dim i As Long, j As Long, t As Long
+    For i = 2 To n
+        t = a(i)
+        j = i - 1
+        Do While j >= 1
+            If a(j) > t Then
+                a(j + 1) = a(j)
+                j = j - 1
+            Else
+                Exit Do
+            End If
+        Loop
+        a(j + 1) = t
+    Next i
+End Sub
+
+' t, u'dan once mi?  toplam buyuk once; esitse ad alfabetik
+Private Function Once(ByVal tt As Double, ByVal ta As String, ByVal ut As Double, ByVal ua As String) As Boolean
+    If Abs(tt - ut) > EPS Then
+        Once = (tt > ut)
+    Else
+        Once = (StrComp(ta, ua, vbTextCompare) < 0)
+    End If
+End Function
+
+Private Function PuanOnce(ByVal o1 As Double, ByVal e1 As Long, ByVal t1 As Double, _
+                          ByVal o2 As Double, ByVal e2 As Long, ByVal t2 As Double) As Boolean
+    If Abs(o1 - o2) > EPS Then
+        PuanOnce = (o1 > o2)
+    ElseIf e1 <> e2 Then
+        PuanOnce = (e1 > e2)
+    Else
+        PuanOnce = (t1 > t2 + EPS)
+    End If
+End Function
+
+Private Function Yuv(ByVal d As Double) As Double
+    Yuv = Round(d, 4)
+End Function
+
+Private Function Tarih(ByVal g As Long) As String
+    Tarih = Format(CDate(g), "dd.mm.yyyy")
+End Function
+
+Private Function Harf(ByVal c As Long) As String
+    If c <= 0 Then
+        Harf = "-"
+    ElseIf c <= 26 Then
+        Harf = Chr$(64 + c)
+    Else
+        Harf = Chr$(64 + (c - 1) \ 26) & Chr$(65 + (c - 1) Mod 26)
+    End If
+End Function
+
+Private Function DosyaKisa(ByVal yol As String) As String
+    Dim i As Long
+    i = InStrRev(yol, "\")
+    If InStrRev(yol, "/") > i Then i = InStrRev(yol, "/")
+    If InStrRev(yol, ":") > i Then i = InStrRev(yol, ":")
+    DosyaKisa = Mid$(yol, i + 1)
+End Function
