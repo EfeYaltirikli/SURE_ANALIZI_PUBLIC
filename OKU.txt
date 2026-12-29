@@ -1,4 +1,4 @@
-SURE ANALIZI 2.1.0  (Excel + makro kodu)   created by EYALTIRIKLI
+SURE ANALIZI 2.2.0  (Excel + makro kodu)   created by EYALTIRIKLI
 =================================================================
 
 KURULUM (bir kere)
@@ -33,6 +33,7 @@ VERI
       O  Makina suresi
       T  Toplam iscilik    (setup iscilik dahil)
       AB Yaka No           AC Calisan ismi
+      AH Son (X = is bitti) Y Entered + Z Time (giris zamani, siralama icin)
   - Aradaki bos satirlar, tekrar eden baslik satirlari, tarihi
     olmayan satirlar atlanir; son dolu satira kadar HEPSI okunur.
     Atlananlar ANALIZ'de 9. satirda sayilir.
@@ -40,7 +41,8 @@ VERI
 ANALIZ - secimler (sari hucreler; degistirince HESAPLA'ya basin)
   Gorunum         Kisi bazli   : satir = kisi (Yaka No + Ad), sutun = tarih
                   Tezgah bazli : satir = tezgah (Work ctr + tanim), sutun = tarih
-  Sure            Iscilik (T) ya da Makina (O)
+  Sure            SABIT: Makina suresi (O sutunu).  Butun hesaplar
+                  (ANALIZ, PUAN, TEZGAH PUAN) makina suresiyle yapilir.
   Tezgah grubu    TUMU / LIECHTI / MAKINO / LIECHTI + MAKINO
                   Grup secilince yalniz o gruptaki tezgahlara girilen
                   saatler sayilir (kisi baska tezgaha da girdiyse o saat
@@ -49,27 +51,43 @@ ANALIZ - secimler (sari hucreler; degistirince HESAPLA'ya basin)
   (Esik araliklari PUAN ve TEZGAH PUAN sayfalarinin ustunde.)
   Tablo: TOPLAM sutunu, en altta TOPLAM satiri; buyuk toplam ustte.
 
-PUAN (kisi) ve TEZGAH PUAN (tezgah)
-  Iki sayfanin da ustunde kendi ESIK ARALIKLARI tablosu var (sari
-  hucreler, satir 4-8, en cok 5 aralik; bos satir atlanir):
+ESIK ARALIKLARI (PUAN ve TEZGAH PUAN, her sayfada ayri)
+  Sayfanin ustunde sari tablo, satir 4-8, en cok 5 aralik:
       ARALIK | ALT (dahil) | UST (haric)      ornek: 1 | 7,51 | 8
                                                      2 | 8    | 10
-  Alt sinir dahil, ust sinir haric; son aralikta ust de dahil.
-  Ornekte: 7,50 altinda, 7,51 ve 7,99 1. aralik, tam 8 2. aralik,
-  tam 10 2. aralik, 10,5 ustunde.  Degistirince HESAPLA.
-  Gun degeri:  PUAN       = o gun o KISIYE girilen toplam saat
-               TEZGAH PUAN = o gun o TEZGAHA (tum kisilerden) girilen
-                             toplam saat
-  (secilen sure, grup ve tarih araligiyla)
-  Sutunlar (her biri gun SAYISI + yaninda % = sayi / toplam gun):
-    ZAMAN GIRILEN GUN (TOPLAM) = 0'dan buyuk saat girilen gun
-    ALTINDA (< 1. araligin alt siniri)
-    1. ARALIK, 2. ARALIK ...
-    USTUNDE (> son araligin ust siniri)
-    ARADA   (yalniz araliklar arasinda bosluk varsa, ornek 6-7 ve 8-9)
-    ORAN = 1. araligin alt siniri ve ustu gun / toplam gun (siralama)
+  Alt sinir dahil, ust haric; son aralikta ust de dahil.
+  Her aralik: gun SAYISI + yaninda % ; ALTINDA / USTUNDE ; araliklar
+  arasinda bosluk varsa ARADA.  Renk (ORAN, KULLANIM %): %0 kirmizi,
+  %50 sari, %100 yesil.  Degistirince HESAPLA.
+
+PUAN - OPERATOR PUANI (makina suresi)
+  Her operator, her gun:
+    TEZGAH SAYISI = o gun makina suresi girdigi farkli tezgah sayisi
+    BEKLEYEN TEZGAH = o gun o tezgaha X'li giris yapmis (AH), X'li
+        giristen SONRA (Entered + Time) ayni gun o tezgaha KIMSE giris
+        yapmamis ve o tezgaha girdigi sure 1. araligin alt sinirinin
+        altinda: parca bitti, baglanacak parca yok, tezgah bekledi.
+    GUN ESIGI = her tezgah icin pay toplami:
+        normal tezgah  -> aralik siniri (orn. 7,51)
+        bekleyen tezgah -> yalniz o tezgaha girdigi sure
+    Ornek: sinir 7,5; 2 tezgah; biri devam ediyor, digeri X ile 5 saatte
+        bitti ve bekledi -> esik 7,5 + 5 = 12,5.  O gunun toplam
+        makina suresi 12,5'in altinda mi ustunde mi.
+    Araliklar da ayni sekilde: alt ve ust sinir x tezgah (bekleyen
+    tezgah yalniz suresiyle).
+    Butun tezgahlari bekleyen gun puana girmez: BEKLEME GUNU.
+  Sutunlar:
+    ZAMAN GIRILEN GUN = makina suresi > 0 olan gun
+    PUANA GIREN GUN   = zaman girilen gun - bekleme gunu  (% bunun ustune)
+    BEKLEME GUNU, ORT. TEZGAH / GUN, BEKLEYEN TEZGAH (toplam tezgah-gun)
+    ALTINDA / ARALIKLAR / USTUNDE (gun + %)
+    ORAN = (1. araligin alt siniri x tezgah) ve ustu gun / puana giren gun
     ORT. GUNLUK SAAT, TOPLAM SAAT
-  Renk (ORAN, KULLANIM %): %0 kirmizi, %50 sari, %100 yesil.
+
+TEZGAH PUAN (degismedi)
+  Gun degeri = o gun o TEZGAHA (tum kisilerden) girilen toplam makina
+  suresi; kendi aralik tablosuyla.  Sutunlar: ZAMAN GIRILEN GUN,
+  ALTINDA / ARALIKLAR / USTUNDE, ORAN, ORT. GUNLUK SAAT, TOPLAM SAAT.
 
 TEZGAH PUAN - TEORIK KAPASITE
   C9: GUNLUK TEORIK KAPASITE (saat, her tezgah icin ayni; varsayilan 24).
@@ -83,9 +101,10 @@ TEZGAH PUAN - TEORIK KAPASITE
 
 ESKI SURUMDEN GECIS
   Modulun icini silip yeni MAKRO_KODU.txt'yi yapistirin, HESAPLA'ya
-  basin: TEZGAH PUAN sayfasi eklenir, PUAN yeni duzene gecer
-  (araliklar 7,51-8 ve 8-10 ile baslar), ANALIZ'deki eski "Puan esigi"
-  satiri kalkar.  Veri, gruplar ve secimler kalir.
+  basin.  2.0.x'ten: TEZGAH PUAN sayfasi eklenir, PUAN yeni duzene gecer
+  (araliklar 7,51-8 ve 8-10 ile baslar).  2.1.0'dan: Sure secimi
+  Makina'ya sabitlenir, PUAN operator kuraliyla hesaplanir; araliklar
+  kalir.  Veri, gruplar ve secimler kalir.
 
 GRUPLAR
   1. satir grup adi (A'dan H'ye, arada bos sutun olmasin), altina
