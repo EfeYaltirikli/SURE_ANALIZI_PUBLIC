@@ -1,6 +1,6 @@
 Option Explicit
 
-' SURE ANALIZI 2.4.0 (makrolu Excel)   created by EYALTIRIKLI
+' SURE ANALIZI 2.5.0 (makrolu Excel)   created by EYALTIRIKLI
 ' VERI sayfasindaki SAP ciktisini okur:
 '   C Kyt tarihi   J Work ctr   O Makina suresi   T Toplam iscilik (setup dahil)
 '   AB Yaka no     AC Calisan ismi                  (K Short desc: tezgah tanimi)
@@ -11,7 +11,7 @@ Option Explicit
 '   (her sayfanin kendi aralik tablosu, en cok 5; alt sinir dahil, ust haric, son aralikta ust dahil).
 ' Kod yalniz ASCII; Turkce harfler Tr() ile yazilir.
 
-Private Const SURUM As String = "2.4.0"
+Private Const SURUM As String = "2.5.0"
 Private Const BASLIK As String = "SURE ANALIZI"
 Private Const HEAD_ROW As Long = 11      ' ANALIZ tablo basligi
 Private Const P_HEAD As Long = 14        ' PUAN / TEZGAH PUAN tablo basligi
@@ -114,9 +114,9 @@ End Sub
 
 Private Sub KurulumGerekirse()
     If BuSayfa("analiz", 0) Is Nothing Or BuSayfa("puan", 0) Is Nothing Or _
-       BuSayfa("veri", 0) Is Nothing Or BuSayfa("grup", 0) Is Nothing Or _
+       BuSayfa("veri", 0) Is Nothing Or BuSayfa("tanim", 0) Is Nothing Or _
        BuSayfa("liste", 0) Is Nothing Or BuSayfa("tezgahpuan", 0) Is Nothing Or _
-       BuSayfa("standartsure", 0) Is Nothing Or BuSayfa("standartkontrol", 0) Is Nothing Then KurulumIc
+       BuSayfa("standartkontrol", 0) Is Nothing Or Not BuSayfa("standartsure", 0) Is Nothing Then KurulumIc
 End Sub
 
 Private Sub KurulumIc()
@@ -150,12 +150,32 @@ Private Sub KurulumIc()
     Set wp = YeniSayfa("puan", "PUAN", wa)
     Set wt = YeniSayfa("tezgahpuan", "TEZGAH PUAN", wp)
     If wv Is Nothing Then Set wv = YeniSayfa("veri", "VERI", wt)
-    Set wg = YeniSayfa("grup", "GRUPLAR", wv)
-    Dim wsS As Worksheet, wsK As Worksheet
+    ' TANIMLAR: tezgah gruplari + standart sureler + kisi listeleri (2.5.0; eski GRUPLAR yeniden adlanir)
+    Set wg = BuSayfa("tanim", 0)
+    If wg Is Nothing Then
+        Set wg = BuSayfa("grup", 0)
+        If wg Is Nothing Then
+            Set wg = YeniSayfa("tanim", "TANIMLAR", wv)
+        Else
+            wg.Name = "TANIMLAR"
+            wg.Range("M1").ClearContents                ' eski aciklama
+        End If
+    End If
+    Dim wsS As Worksheet, wsK As Worksheet, sonS As Long
     Set wsK = YeniSayfa("standartkontrol", "STANDART KONTROL", wt)
-    Set wsS = YeniSayfa("standartsure", Tr("STANDART S{U}RE"), wg)
-    Set wl = YeniSayfa("liste", "LISTE", wsS)
-    StandartSayfaKur wsS, wsK
+    ' eski STANDART SURE sayfasi (2.4.0): liste TANIMLAR M:O'ya tasinir, sayfa silinir
+    Set wsS = BuSayfa("standartsure", 0)
+    If Not wsS Is Nothing Then
+        sonS = wsS.Cells(wsS.Rows.Count, 3).End(xlUp).Row
+        If sonS >= 2 And Len(Metin(wg.Range("M2").Value)) = 0 And Len(Metin(wg.Range("O2").Value)) = 0 Then
+            wg.Range("M2").Resize(sonS - 1, 3).Value = wsS.Range("A2:C" & sonS).Value
+        End If
+        Application.DisplayAlerts = False
+        wsS.Delete
+        Application.DisplayAlerts = True
+    End If
+    Set wl = YeniSayfa("liste", "LISTE", wg)
+    StandartSayfaKur wg, wsK
 
     ' ---- LISTE (gizli): acilir liste secenekleri
     wl.Range("A1").Value = Tr("Ki{s}i bazl{i}")
@@ -172,12 +192,8 @@ Private Sub KurulumIc()
     End If
     wg.Range("J1").Value = Tr("VER{I}DEK{I} TEZGAHLAR")
     wg.Range("K1").Value = "TANIM (Short desc)"
-    wg.Range("M1").Value = Tr("1. sat{i}r grup ad{i} (A'dan H'ye, arada bo{s} s{u}tun olmas{i}n), " & _
-        "alt{i}na Work ctr numaralar{i}.  J:K = verideki tezgahlar (HESAPLA ile yenilenir).")
     BaslikBoya wg.Range("A1:H1")
     BaslikBoya wg.Range("J1:K1")
-    wg.Range("M1").Font.Italic = True
-    wg.Range("M1").Font.Color = RGB(128, 128, 128)
     wg.Columns("A:H").ColumnWidth = 14
     wg.Columns("I").ColumnWidth = 3
     wg.Columns("J").ColumnWidth = 16
@@ -647,16 +663,35 @@ sonraki:
         wSum(rW(i), col) = wSum(rW(i), col) + rV(i)
     Next i
 
+    ' kisi listeleri (TANIMLAR Q / R): ANALIZ kisi tablosu ve PUAN
+    Dim gos() As Boolean, nGos As Long, kisiNot As String
+    KisiFiltresi pYaka, pAd, np, gos, nGos, kisiNot
+    KisiListesi pYaka, pAd, np
     If kisiBazli Then
-        MatrisYaz wa, pSum, np, nd, dSer, pYaka, pAd, True
+        Dim pSum2() As Double, pY2() As String, pA2() As String, i2 As Long, j2 As Long
+        If nGos > 0 Then
+            ReDim pSum2(1 To nGos, 1 To nd): ReDim pY2(1 To nGos): ReDim pA2(1 To nGos)
+            For i = 1 To np
+                If gos(i) Then
+                    i2 = i2 + 1
+                    pY2(i2) = pYaka(i): pA2(i2) = pAd(i)
+                    For j2 = 1 To nd
+                        pSum2(i2, j2) = pSum(i, j2)
+                    Next j2
+                End If
+            Next i
+            MatrisYaz wa, pSum2, nGos, nd, dSer, pY2, pA2, True
+        Else
+            wa.Cells(HEAD_ROW, 1).Value = Tr("Ki{s}i listelerine uyan ki{s}i yok (TANIMLAR Q / R).")
+        End If
     Else
         MatrisYaz wa, wSum, nw, nd, dSer, wNo, wTanim, False
     End If
-    OperatorPuanYaz wp, rP, rW, rD, rV, rX, rTs, n, np, pYaka, pAd
+    OperatorPuanYaz wp, rP, rW, rD, rV, rX, rTs, n, np, pYaka, pAd, gos
     PuanYaz wt, wSum, nw, nd, wNo, wTanim, False, calis.Count
     GrupTezgahListesi wNo, wTanim, nw
     StandartKontrol v, hr, nr, cD, cW, cM, cY, cA, cPr, cSr, cOp, cH, d0, d1, grupVar, filtre
-    Bilgi wa, wp, ozet, ayar
+    Bilgi wa, wp, ozet, ayar & kisiNot
 End Sub
 
 ' 2.2.0 sabit yazilari (eski surumden HESAPLA ile gecis icin her hesapta yazilir)
@@ -993,7 +1028,7 @@ End Function
 '   Butun tezgahlari bekleyen gun (tam tezgah yok) puana girmez: BEKLEME GUNU.
 Private Sub OperatorPuanYaz(ws As Worksheet, rP() As Long, rW() As Long, rD() As Long, rV() As Double, _
                             rX() As Boolean, rTs() As Double, ByVal n As Long, ByVal np As Long, _
-                            pYaka() As String, pAd() As String)
+                            pYaka() As String, pAd() As String, gos() As Boolean)
     Dim lo() As Double, hi() As Double, nb As Long, uy As String, bosluk As Boolean
     Dim i As Long, j As Long, k As Long, q As Long, b As Long, p As Long, key As String
     AraliklariOku ws, lo, hi, nb, uy
@@ -1111,12 +1146,15 @@ Private Sub OperatorPuanYaz(ws As Worksheet, rP() As Long, rW() As Long, rD() As
     Next p
 
     ' sira
-    Dim ord() As Long, y As Long, t As Long
+    Dim ord() As Long, y As Long, t As Long, nS As Long
     ReDim ord(1 To np)
     For i = 1 To np
-        ord(i) = i
+        If gos(i) Then
+            nS = nS + 1
+            ord(nS) = i
+        End If
     Next i
-    For i = 2 To np
+    For i = 2 To nS
         t = ord(i)
         y = i - 1
         Do While y >= 1
@@ -1133,8 +1171,9 @@ Private Sub OperatorPuanYaz(ws As Worksheet, rP() As Long, rW() As Long, rD() As
     Dim nCol As Long, siralar As Variant, out() As Variant, r As Long, c As Long, g As Long
     nCol = PuanBaslik(ws, lo, hi, nb, True)
     siralar = SinifSirasi(nb, bosluk)
-    ReDim out(1 To np, 1 To nCol)
-    For r = 1 To np
+    If nS = 0 Then Exit Sub
+    ReDim out(1 To nS, 1 To nCol)
+    For r = 1 To nS
         p = ord(r)
         out(r, 1) = r
         out(r, 2) = pYaka(p)
@@ -1160,7 +1199,7 @@ Private Sub OperatorPuanYaz(ws As Worksheet, rP() As Long, rW() As Long, rD() As
     Next r
 
     Dim rg As Range
-    Set rg = ws.Cells(P_HEAD + 1, 1).Resize(np, nCol)
+    Set rg = ws.Cells(P_HEAD + 1, 1).Resize(nS, nCol)
     rg.Value = out
     rg.Font.Name = "Calibri"
     rg.Font.Size = 10
@@ -1178,7 +1217,7 @@ Private Sub OperatorPuanYaz(ws As Worksheet, rP() As Long, rW() As Long, rD() As
     rg.Columns(5).Font.Bold = True
     rg.Columns(6).Font.Bold = True
     rg.Columns(8).NumberFormat = "0.0#"
-    ws.Range(ws.Cells(P_HEAD + 1, 7), ws.Cells(P_HEAD + np, 9)).Interior.Color = RGB(242, 242, 242)
+    ws.Range(ws.Cells(P_HEAD + 1, 7), ws.Cells(P_HEAD + nS, 9)).Interior.Color = RGB(242, 242, 242)
     c = 10
     If nb > 0 Then
         For g = 0 To UBound(siralar)
@@ -1581,6 +1620,75 @@ Private Sub ListeyiGuncelle(gAd() As String, ByVal ng As Long, wa As Worksheet)
     On Error GoTo 0
 End Sub
 
+' ================================================================ kisi listeleri
+
+' TANIMLAR Q (SADECE BUNLAR) ve R (HARIC): yaka no ya da ad soyad.  Q bossa herkes.
+Private Sub KisiFiltresi(pYaka() As String, pAd() As String, ByVal np As Long, gos() As Boolean, _
+                         nGos As Long, kisiNot As String)
+    Dim cIn As New Collection, cEx As New Collection, nIn As Long, nEx As Long, i As Long
+    Dim wg As Worksheet, ok As Boolean
+    ReDim gos(1 To IIf(np > 0, np, 1))
+    Set wg = GrupSayfasi()
+    If Not wg Is Nothing Then
+        nIn = KisiListesiOku(wg, 17, cIn)
+        nEx = KisiListesiOku(wg, 18, cEx)
+    End If
+    nGos = 0
+    For i = 1 To np
+        ok = True
+        If nIn > 0 Then ok = KisiVar(cIn, pYaka(i), pAd(i))
+        If ok And nEx > 0 Then ok = Not KisiVar(cEx, pYaka(i), pAd(i))
+        gos(i) = ok
+        If ok Then nGos = nGos + 1
+    Next i
+    kisiNot = ""
+    If nIn > 0 Then kisiNot = kisiNot & Tr(" {x} Sadece listesi: ") & nIn & Tr(" ki{s}i")
+    If nEx > 0 Then kisiNot = kisiNot & Tr(" {x} Hari{c} listesi: ") & nEx & Tr(" ki{s}i")
+    If nIn > 0 Or nEx > 0 Then kisiNot = kisiNot & Tr(" {x} G{o}sterilen ki{s}i: ") & nGos & " / " & np
+End Sub
+
+Private Function KisiListesiOku(wg As Worksheet, ByVal col As Long, c As Collection) As Long
+    Dim r As Long, son As Long, x As Variant, k As String
+    son = wg.Cells(wg.Rows.Count, col).End(xlUp).Row
+    For r = 2 To son
+        x = wg.Cells(r, col).Value
+        If Len(Metin(x)) > 0 Then
+            KisiListesiOku = KisiListesiOku + 1
+            k = "Y" & Anahtar(x)
+            If Bul(c, k) = 0 Then c.Add 1, k
+            k = "N" & Norm(x)
+            If Len(k) > 1 Then
+                If Bul(c, k) = 0 Then c.Add 1, k
+            End If
+        End If
+    Next r
+End Function
+
+Private Function KisiVar(c As Collection, ByVal yk As String, ByVal ad As String) As Boolean
+    If Len(yk) > 0 Then
+        If Bul(c, "Y" & yk) > 0 Then KisiVar = True: Exit Function
+    End If
+    If Len(Norm(ad)) > 0 Then
+        If Bul(c, "N" & Norm(ad)) > 0 Then KisiVar = True
+    End If
+End Function
+
+' TANIMLAR T:U: secimdeki kisiler (ada gore), listelere kopyalamak icin
+Private Sub KisiListesi(pYaka() As String, pAd() As String, ByVal np As Long)
+    Dim wg As Worksheet, out() As Variant, i As Long
+    Set wg = GrupSayfasi()
+    If wg Is Nothing Then Exit Sub
+    wg.Range("T2:U" & wg.Rows.Count).ClearContents
+    If np = 0 Then Exit Sub
+    ReDim out(1 To np, 1 To 2)
+    For i = 1 To np
+        out(i, 1) = pYaka(i)
+        out(i, 2) = pAd(i)
+    Next i
+    wg.Range("T2").Resize(np, 2).Value = out
+    wg.Range("T2").Resize(np, 2).Sort Key1:=wg.Range("U2"), Order1:=xlAscending, Header:=xlNo
+End Sub
+
 ' ================================================================ standart sure
 
 ' STANDART SURE sayfasi: A parca | B operasyon | C standart sure (saat), 2. satirdan.
@@ -1590,13 +1698,13 @@ Private Sub StandartOku(cS As Collection, sV() As Double, ns As Long)
     Set cS = New Collection
     ns = 0
     ReDim sV(1 To 16)
-    Set ws = BuSayfa("standartsure", 0)
+    Set ws = GrupSayfasi()
     If ws Is Nothing Then Exit Sub
-    son = ws.Cells(ws.Rows.Count, 3).End(xlUp).Row
+    son = ws.Cells(ws.Rows.Count, 15).End(xlUp).Row          ' O
     For r = 2 To son
-        If Len(Metin(ws.Cells(r, 1).Value)) > 0 Then parca = UCase$(Metin(ws.Cells(r, 1).Value))
-        op = OpAnahtar(ws.Cells(r, 2).Value)
-        If Len(parca) > 0 And Len(op) > 0 And Sayi(ws.Cells(r, 3).Value, d) Then
+        If Len(Metin(ws.Cells(r, 13).Value)) > 0 Then parca = UCase$(Metin(ws.Cells(r, 13).Value))
+        op = OpAnahtar(ws.Cells(r, 14).Value)
+        If Len(parca) > 0 And Len(op) > 0 And Sayi(ws.Cells(r, 15).Value, d) Then
             k = Bul(cS, "S" & parca & "|" & op)
             If k = 0 Then
                 ns = ns + 1
@@ -1757,7 +1865,7 @@ sonraki:
 
     ws.Range("A3").Value = Tr("Tarih aral{i}{g}{i}nda giri{s}i olan seri + op + tezgah: ") & m & _
         Tr("  {x}  standart {u}st{u}nde: ") & nUst & Tr("  {x}  standart alt{i}nda / e{s}it: ") & nAlt & _
-        Tr("  {x}  standart yok: ") & nYok & Tr("  {x}  Standart listesi: STANDART S{U}RE sayfas{i} (") & ns & Tr(" kay{i}t)")
+        Tr("  {x}  standart yok: ") & nYok & Tr("  {x}  Standart listesi: TANIMLAR M:O (") & ns & Tr(" kay{i}t)")
     ws.Range("A3").Font.Size = 9
     Const SK_HEAD As Long = 5
     Dim hd As Variant, wd As Variant, c As Long
@@ -1836,24 +1944,41 @@ sonraki:
 End Sub
 
 ' STANDART SURE ve STANDART KONTROL sayfalarinin ust kismi
-Private Sub StandartSayfaKur(wsS As Worksheet, wsK As Worksheet)
-    wsS.Range("A1:C1").Value = Array(Tr("PAR{C}A (E s{u}tunu)"), "OPERASYON (G)", Tr("STANDART S{U}RE (saat)"))
-    BaslikBoya wsS.Range("A1:C1")
-    wsS.Rows(1).RowHeight = 30
-    wsS.Columns("A").ColumnWidth = 22
-    wsS.Columns("B").ColumnWidth = 14
-    wsS.Columns("C").ColumnWidth = 14
-    wsS.Columns("D").ColumnWidth = 3
-    With wsS.Range("E1")
-        .Value = Tr("Her sat{i}r bir par{c}a + operasyon.  Par{c}a E s{u}tunundaki yaz{i}yla e{s}le{s}ir; veride E bo{s}sa ayn{i} seri no'lu " & _
-            "(F) ba{s}ka sat{i}rdaki par{c}a al{i}n{i}r.  Bo{s} par{c}a h{u}cresi {u}stteki par{c}ay{i} tekrar eder.  Ayn{i} par{c}a + op " & _
-            "iki kez yaz{i}l{i}rsa alttaki ge{c}er.  Sonu{c}: STANDART KONTROL sayfas{i} (HESAPLA).")
+Private Sub StandartSayfaKur(wg As Worksheet, wsK As Worksheet)
+    ' M:O standart sureler
+    wg.Range("M1:O1").Value = Array(Tr("PAR{C}A (E s{u}tunu)"), "OPERASYON (G)", Tr("STANDART S{U}RE (saat)"))
+    BaslikBoya wg.Range("M1:O1")
+    wg.Columns("L").ColumnWidth = 3
+    wg.Columns("M").ColumnWidth = 22
+    wg.Columns("N").ColumnWidth = 12
+    wg.Columns("O").ColumnWidth = 12
+    wg.Range("M2:O2000").Interior.Color = RGB(255, 242, 204)
+    wg.Range("O2:O2000").NumberFormat = "0.0#"
+    ' Q:R kisi listeleri, T:U verideki kisiler
+    wg.Columns("P").ColumnWidth = 3
+    wg.Range("Q1").Value = Tr("SADECE BUNLAR (ki{s}i)") & vbLf & Tr("bo{s}sa herkes")
+    wg.Range("R1").Value = Tr("HAR{I}{C} (ki{s}i)") & vbLf & Tr("g{o}sterilmez")
+    BaslikBoya wg.Range("Q1:R1")
+    wg.Columns("Q").ColumnWidth = 24
+    wg.Columns("R").ColumnWidth = 24
+    wg.Range("Q2:R2000").Interior.Color = RGB(226, 239, 218)
+    wg.Columns("S").ColumnWidth = 3
+    wg.Range("T1:U1").Value = Array(Tr("VER{I}DEK{I} K{I}{S}{I}LER") & vbLf & "YAKA NO", "AD SOYAD")
+    BaslikBoya wg.Range("T1:U1")
+    wg.Columns("T").ColumnWidth = 14
+    wg.Columns("U").ColumnWidth = 26
+    wg.Columns("V").ColumnWidth = 3
+    wg.Rows(1).RowHeight = 32
+    With wg.Range("W1")
+        .Value = Tr("A:H tezgah gruplar{i} (1. sat{i}r grup ad{i}, alt{i}na Work ctr; arada bo{s} s{u}tun olmas{i}n)  {x}  J:K verideki tezgahlar  {x}  " & _
+            "M:O standart s{u}reler (bo{s} par{c}a = {u}stteki; veride E bo{s}sa ayn{i} seri no'dan)  {x}  Q / R ki{s}i listeleri: yaka no ya da " & _
+            "ad soyad yaz{i}n (b{u}y{u}k/k{u}{c}{u}k harf fark etmez).  SADECE BUNLAR bo{s}sa herkes, doluysa yaln{i}z onlar; HAR{I}{C} her zaman " & _
+            "{c}{i}kar.  Ki{s}i listeleri ANAL{I}Z ki{s}i tablosuna ve PUAN'a uygulan{i}r; tezgah hesaplar{i} herkesle yap{i}l{i}r.  " & _
+            "T:U verideki ki{s}iler (HESAPLA ile yenilenir), oradan kopyalay{i}n.")
         .Font.Italic = True
         .Font.Size = 9
         .Font.Color = RGB(128, 128, 128)
     End With
-    wsS.Range("A2:C2000").Interior.Color = RGB(255, 242, 204)
-    wsS.Range("C2:C2000").NumberFormat = "0.0#"
     wsK.Range("A1").Value = Tr("STANDART KONTROL  {x}  seri + op toplam makina s{u}resi / standart (bilgi, puan{i} etkilemez)")
     wsK.Range("A1").Font.Size = 16
     wsK.Range("A1").Font.Bold = True
@@ -1881,7 +2006,8 @@ Private Function VeriSayfasi() As Worksheet
 End Function
 
 Private Function GrupSayfasi() As Worksheet
-    Set GrupSayfasi = BuSayfa("grup", 0)
+    Set GrupSayfasi = BuSayfa("tanim", 0)
+    If GrupSayfasi Is Nothing Then Set GrupSayfasi = BuSayfa("grup", 0)
 End Function
 
 Private Function BuSayfa(ByVal onEk As String, ByVal sira As Long) As Worksheet

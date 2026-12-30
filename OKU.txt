@@ -1,4 +1,4 @@
-SURE ANALIZI 2.4.0  (Excel + makro kodu)   created by EYALTIRIKLI
+SURE ANALIZI 2.5.0  (Excel + makro kodu)   created by EYALTIRIKLI
 =================================================================
 
 KURULUM (bir kere)
@@ -13,8 +13,13 @@ KURULUM (bir kere)
        PUAN         kisi: kim tezgahi dolu calistiriyor (HESAPLA dugmesi)
        TEZGAH PUAN  tezgah: gunluk toplam + teorik kapasite kullanimi
        VERI     SAP ciktisi
-       GRUPLAR  tezgah gruplari (LIECHTI, MAKINO)
-       STANDART SURE     parca + operasyon standart sureleri (siz girersiniz)
+       TANIMLAR tek sayfa (2.5.0):
+                A:H  tezgah gruplari (LIECHTI, MAKINO)
+                J:K  verideki tezgahlar
+                M:O  standart sureler: PARCA | OPERASYON | SURE
+                Q    SADECE BUNLAR (kisi)  - bossa herkes
+                R    HARIC (kisi)          - gosterilmez
+                T:U  verideki kisiler (kopyalamak icin)
        STANDART KONTROL  seri + op toplam makina suresi / standart
      Dugmelere makro atamaniz gerekmez, Kurulum atar.  Dugme silinirse
      Kurulum'u tekrar calistirin: veri, grup ve secimler silinmez.
@@ -125,8 +130,18 @@ TEZGAH PUAN - TEORIK KAPASITE
   KULLANIM %      = toplam saat / teorik kapasite
   En altta TOPLAM satiri: gorunen tum tezgahlar (secilen grup) birlikte.
 
-STANDART SURE (liste) ve STANDART KONTROL (sonuc) - 2.4.0
-  STANDART SURE sayfasi, 2. satirdan:
+KISI LISTELERI (TANIMLAR Q ve R) - 2.5.0
+  Yaka no ya da ad soyad yapistirin (buyuk/kucuk harf, Turkce harf
+  fark etmez).  Q bossa herkes; Q doluysa yalniz Q'dakiler.  R her
+  zaman cikarilir (ikisinde de varsa gosterilmez).
+  Uygulandigi yer: ANALIZ kisi tablosu ve PUAN.  Tezgah tablosu,
+  TEZGAH PUAN, kapasite ve STANDART KONTROL herkesin saatiyle kalir
+  (tezgah gercekten o kadar calisti).  Bekleyen tezgah kurali da
+  listede olmayanlarin girislerini gormeye devam eder.
+  PUAN A10'da: Sadece listesi / Haric listesi / Gosterilen kisi sayisi.
+
+STANDART SURE (TANIMLAR M:O) ve STANDART KONTROL (sonuc)
+  TANIMLAR M:O, 2. satirdan:
       PARCA (E sutunu) | OPERASYON (G) | STANDART SURE (saat)
       2639M17G02       | 10            | 6
                        | 20            | 4      <- bos parca = ustteki
@@ -151,7 +166,9 @@ ESKI SURUMDEN GECIS
   Makina'ya sabitlenir, PUAN operator kuraliyla hesaplanir; araliklar
   kalir.  2.2.0'dan: PUAN tablosuna ALT PUAN / UST PUAN eklenir
   (1. aralik 40 -> 100, digerleri 100 -> 100 ile baslar).
-  2.3.0'dan: STANDART SURE ve STANDART KONTROL sayfalari eklenir.
+  2.3.0'dan: STANDART KONTROL sayfasi eklenir.
+  2.4.0'dan: GRUPLAR -> TANIMLAR olur; STANDART SURE sayfasindaki
+  liste TANIMLAR M:O'ya tasinir ve o sayfa silinir.
   Veri, gruplar ve secimler kalir.
 
 GRUPLAR

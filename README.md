@@ -1,4 +1,4 @@
-# SURE ANALIZI 2.4.0 (Excel + makro kodu)
+# SURE ANALIZI 2.5.0 (Excel + makro kodu)
 
 - `MAKRO_KODU.txt`: Excel modulune yapistirilacak kod (Alt+F11 > Insert > Module), sonra Alt+F8 > Kurulum.
 - `OKU.txt`: kurulum ve kullanim.
