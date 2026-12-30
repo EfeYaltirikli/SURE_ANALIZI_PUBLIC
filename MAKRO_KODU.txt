@@ -1,6 +1,6 @@
 Option Explicit
 
-' SURE ANALIZI 2.3.0 (makrolu Excel)   created by EYALTIRIKLI
+' SURE ANALIZI 2.4.0 (makrolu Excel)   created by EYALTIRIKLI
 ' VERI sayfasindaki SAP ciktisini okur:
 '   C Kyt tarihi   J Work ctr   O Makina suresi   T Toplam iscilik (setup dahil)
 '   AB Yaka no     AC Calisan ismi                  (K Short desc: tezgah tanimi)
@@ -11,7 +11,7 @@ Option Explicit
 '   (her sayfanin kendi aralik tablosu, en cok 5; alt sinir dahil, ust haric, son aralikta ust dahil).
 ' Kod yalniz ASCII; Turkce harfler Tr() ile yazilir.
 
-Private Const SURUM As String = "2.3.0"
+Private Const SURUM As String = "2.4.0"
 Private Const BASLIK As String = "SURE ANALIZI"
 Private Const HEAD_ROW As Long = 11      ' ANALIZ tablo basligi
 Private Const P_HEAD As Long = 14        ' PUAN / TEZGAH PUAN tablo basligi
@@ -31,6 +31,9 @@ Private Const C_AD As Long = 29       ' AC
 Private Const C_ENT As Long = 25      ' Y  Entered (giris tarihi)
 Private Const C_TIME As Long = 26     ' Z  Time
 Private Const C_SON As Long = 34      ' AH X = is bitti (son onay)
+Private Const C_PART As Long = 5      ' E  Material (parca)
+Private Const C_SER As Long = 6       ' F  Order (seri no)
+Private Const C_OP As Long = 7        ' G  OpAc (operasyon)
 
 Public VeriDegisti As Boolean
 
@@ -112,7 +115,8 @@ End Sub
 Private Sub KurulumGerekirse()
     If BuSayfa("analiz", 0) Is Nothing Or BuSayfa("puan", 0) Is Nothing Or _
        BuSayfa("veri", 0) Is Nothing Or BuSayfa("grup", 0) Is Nothing Or _
-       BuSayfa("liste", 0) Is Nothing Or BuSayfa("tezgahpuan", 0) Is Nothing Then KurulumIc
+       BuSayfa("liste", 0) Is Nothing Or BuSayfa("tezgahpuan", 0) Is Nothing Or _
+       BuSayfa("standartsure", 0) Is Nothing Or BuSayfa("standartkontrol", 0) Is Nothing Then KurulumIc
 End Sub
 
 Private Sub KurulumIc()
@@ -147,7 +151,11 @@ Private Sub KurulumIc()
     Set wt = YeniSayfa("tezgahpuan", "TEZGAH PUAN", wp)
     If wv Is Nothing Then Set wv = YeniSayfa("veri", "VERI", wt)
     Set wg = YeniSayfa("grup", "GRUPLAR", wv)
-    Set wl = YeniSayfa("liste", "LISTE", wg)
+    Dim wsS As Worksheet, wsK As Worksheet
+    Set wsK = YeniSayfa("standartkontrol", "STANDART KONTROL", wt)
+    Set wsS = YeniSayfa("standartsure", Tr("STANDART S{U}RE"), wg)
+    Set wl = YeniSayfa("liste", "LISTE", wsS)
+    StandartSayfaKur wsS, wsK
 
     ' ---- LISTE (gizli): acilir liste secenekleri
     wl.Range("A1").Value = Tr("Ki{s}i bazl{i}")
@@ -513,6 +521,10 @@ Private Sub HesaplaIc(wa As Worksheet, wp As Worksheet)
     cE = SutunBul(v, hr, "ent", C_ENT, "")
     cZ = SutunBul(v, hr, "time", C_TIME, "")
     cH = SutunBul(v, hr, "son", C_SON, sutunNot)
+    Dim cPr As Long, cSr As Long, cOp As Long
+    cPr = SutunBul(v, hr, "part", C_PART, "")
+    cSr = SutunBul(v, hr, "ser", C_SER, "")
+    cOp = SutunBul(v, hr, "op", C_OP, "")
     If makina Then cV = cM Else cV = cL
     If cD = 0 Or cW = 0 Or cV = 0 Or (cY = 0 And cA = 0) Then
         Bilgi wa, wp, Tr("Zorunlu s{u}tun okunamad{i}.") & sutunNot, ""
@@ -643,6 +655,7 @@ sonraki:
     OperatorPuanYaz wp, rP, rW, rD, rV, rX, rTs, n, np, pYaka, pAd
     PuanYaz wt, wSum, nw, nd, wNo, wTanim, False, calis.Count
     GrupTezgahListesi wNo, wTanim, nw
+    StandartKontrol v, hr, nr, cD, cW, cM, cY, cA, cPr, cSr, cOp, cH, d0, d1, grupVar, filtre
     Bilgi wa, wp, ozet, ayar
 End Sub
 
@@ -1568,6 +1581,287 @@ Private Sub ListeyiGuncelle(gAd() As String, ByVal ng As Long, wa As Worksheet)
     On Error GoTo 0
 End Sub
 
+' ================================================================ standart sure
+
+' STANDART SURE sayfasi: A parca | B operasyon | C standart sure (saat), 2. satirdan.
+' Bos parca hucresi ustteki parcayi tekrar eder.  Anahtar: PARCA|OP (buyuk harf).
+Private Sub StandartOku(cS As Collection, sV() As Double, ns As Long)
+    Dim ws As Worksheet, r As Long, son As Long, parca As String, op As String, d As Double, k As Long
+    Set cS = New Collection
+    ns = 0
+    ReDim sV(1 To 16)
+    Set ws = BuSayfa("standartsure", 0)
+    If ws Is Nothing Then Exit Sub
+    son = ws.Cells(ws.Rows.Count, 3).End(xlUp).Row
+    For r = 2 To son
+        If Len(Metin(ws.Cells(r, 1).Value)) > 0 Then parca = UCase$(Metin(ws.Cells(r, 1).Value))
+        op = OpAnahtar(ws.Cells(r, 2).Value)
+        If Len(parca) > 0 And Len(op) > 0 And Sayi(ws.Cells(r, 3).Value, d) Then
+            k = Bul(cS, "S" & parca & "|" & op)
+            If k = 0 Then
+                ns = ns + 1
+                If ns > UBound(sV) Then ReDim Preserve sV(1 To ns * 2)
+                cS.Add ns, "S" & parca & "|" & op
+                k = ns
+            End If
+            sV(k) = d                                   ' ayni parca + op: sonraki gecerli
+        End If
+    Next r
+End Sub
+
+' 10, 10.0, "0010", "10" -> "10"
+Private Function OpAnahtar(ByVal x As Variant) As String
+    Dim s As String
+    s = Anahtar(x)
+    If Len(s) > 0 And Not s Like "*[!0-9]*" Then
+        Do While Len(s) > 1 And Left$(s, 1) = "0"
+            s = Mid$(s, 2)
+        Loop
+    End If
+    OpAnahtar = UCase$(s)
+End Function
+
+' STANDART KONTROL: her seri + op + tezgah (tarih araliginda girisi olan) icin TUM gunlerin
+' makina suresi toplami ve standart.  Bilgi amacli, puani etkilemez.  Grup secimi uygulanir.
+Private Sub StandartKontrol(v As Variant, ByVal hr As Long, ByVal nr As Long, ByVal cD As Long, _
+                            ByVal cW As Long, ByVal cM As Long, ByVal cY As Long, ByVal cA As Long, _
+                            ByVal cPr As Long, ByVal cSr As Long, ByVal cOp As Long, ByVal cH As Long, _
+                            ByVal d0 As Long, ByVal d1 As Long, ByVal grupVar As Boolean, filtre As Collection)
+    Dim ws As Worksheet
+    Set ws = BuSayfa("standartkontrol", 0)
+    If ws Is Nothing Then Exit Sub
+    ws.Range(ws.Rows(3), ws.Rows(ws.Rows.Count)).Clear
+    ws.Cells.FormatConditions.Delete
+    If cSr = 0 Or cOp = 0 Then
+        ws.Range("A3").Value = Tr("Seri no (F) ya da operasyon (G) s{u}tunu okunamad{i}.")
+        Exit Sub
+    End If
+    Dim cS As Collection, sV() As Double, ns As Long
+    StandartOku cS, sV, ns
+
+    ' 1) seri -> parca (E bos satirlar icin)
+    Dim cP As New Collection, sp() As String, nsp As Long, i As Long, ser As String, prc As String, k As Long
+    ReDim sp(1 To 16)
+    If cPr > 0 Then
+        For i = hr + 1 To nr
+            ser = Anahtar(v(i, cSr))
+            prc = UCase$(Metin(v(i, cPr)))
+            If Len(ser) > 0 And Len(prc) > 0 Then
+                If Bul(cP, "P" & ser) = 0 Then
+                    nsp = nsp + 1
+                    If nsp > UBound(sp) Then ReDim Preserve sp(1 To nsp * 2)
+                    sp(nsp) = prc
+                    cP.Add nsp, "P" & ser
+                End If
+            End If
+        Next i
+    End If
+
+    ' 2) seri + op + tezgah
+    Dim cK As New Collection, n As Long, gun As Long, wc As String, op As String, key As String, d As Double
+    Dim kPr() As String, kSr() As String, kOp() As String, kWc() As String, kKisi() As String
+    Dim kTot() As Double, kIc() As Boolean, kX() As Boolean, kIlk() As Long, kSon() As Long, ad As String
+    ReDim kPr(1 To 16): ReDim kSr(1 To 16): ReDim kOp(1 To 16): ReDim kWc(1 To 16): ReDim kKisi(1 To 16)
+    ReDim kTot(1 To 16): ReDim kIc(1 To 16): ReDim kX(1 To 16): ReDim kIlk(1 To 16): ReDim kSon(1 To 16)
+    For i = hr + 1 To nr
+        If Not GunOku(v(i, cD), gun) Then GoTo sonraki
+        wc = Anahtar(v(i, cW))
+        ser = Anahtar(v(i, cSr))
+        op = OpAnahtar(v(i, cOp))
+        If Len(wc) = 0 Or Len(ser) = 0 Or Len(op) = 0 Then GoTo sonraki
+        If grupVar Then
+            If Bul(filtre, "G" & wc) = 0 Then GoTo sonraki
+        End If
+        key = "K" & ser & "|" & op & "|" & wc
+        k = Bul(cK, key)
+        If k = 0 Then
+            n = n + 1
+            If n > UBound(kTot) Then
+                ReDim Preserve kPr(1 To n * 2): ReDim Preserve kSr(1 To n * 2): ReDim Preserve kOp(1 To n * 2)
+                ReDim Preserve kWc(1 To n * 2): ReDim Preserve kKisi(1 To n * 2): ReDim Preserve kTot(1 To n * 2)
+                ReDim Preserve kIc(1 To n * 2): ReDim Preserve kX(1 To n * 2): ReDim Preserve kIlk(1 To n * 2)
+                ReDim Preserve kSon(1 To n * 2)
+            End If
+            cK.Add n, key
+            k = n
+            kSr(k) = ser: kOp(k) = op: kWc(k) = wc
+            kIlk(k) = gun: kSon(k) = gun
+            prc = ""
+            If cPr > 0 Then prc = UCase$(Metin(v(i, cPr)))
+            If Len(prc) = 0 Then
+                If Bul(cP, "P" & ser) > 0 Then prc = sp(cP("P" & ser))
+            End If
+            kPr(k) = prc
+        End If
+        If Len(kPr(k)) = 0 And cPr > 0 Then kPr(k) = UCase$(Metin(v(i, cPr)))
+        If Sayi(v(i, cM), d) Then kTot(k) = kTot(k) + d
+        If gun < kIlk(k) Then kIlk(k) = gun
+        If gun > kSon(k) Then kSon(k) = gun
+        If (d0 = 0 Or gun >= d0) And (d1 = 0 Or gun <= d1) Then kIc(k) = True
+        If cH > 0 Then
+            If UCase$(Metin(v(i, cH))) = "X" Then kX(k) = True
+        End If
+        ad = ""
+        If cA > 0 Then ad = Metin(v(i, cA))
+        If Len(ad) = 0 And cY > 0 Then ad = Anahtar(v(i, cY))
+        If Len(ad) > 0 Then
+            If InStr(1, "|" & kKisi(k) & "|", "|" & ad & "|", vbTextCompare) = 0 Then
+                If Len(kKisi(k)) > 0 Then kKisi(k) = kKisi(k) & "|"
+                kKisi(k) = kKisi(k) & ad
+            End If
+        End If
+sonraki:
+    Next i
+
+    ' 3) satirlar: tarih araliginda girisi olanlar; sira: standart asan (fark buyuk once),
+    '    sonra standart altinda, sonra standart yok (toplam buyuk once)
+    Dim m As Long, idx() As Long, std() As Double, var_() As Boolean, srt() As Double
+    Dim nUst As Long, nAlt As Long, nYok As Long, si As Long
+    ReDim idx(1 To n + 1): ReDim std(1 To n + 1): ReDim var_(1 To n + 1): ReDim srt(1 To n + 1)
+    For k = 1 To n
+        If kIc(k) Then
+            m = m + 1
+            idx(m) = k
+            si = 0
+            If Len(kPr(k)) > 0 Then si = Bul(cS, "S" & kPr(k) & "|" & kOp(k))
+            If si > 0 Then
+                var_(m) = True
+                std(m) = sV(si)
+                If kTot(k) > std(m) + EPS Then
+                    srt(m) = 2000000 + (kTot(k) - std(m))
+                    nUst = nUst + 1
+                Else
+                    srt(m) = 1000000 + (kTot(k) - std(m))
+                    nAlt = nAlt + 1
+                End If
+            Else
+                srt(m) = kTot(k)
+                nYok = nYok + 1
+            End If
+        End If
+    Next k
+    Dim x As Long, y As Long, t As Long, tS As Double, tV As Boolean, tD As Double
+    For x = 2 To m
+        t = idx(x): tS = srt(x): tV = var_(x): tD = std(x)
+        y = x - 1
+        Do While y >= 1
+            If srt(y) < tS Then
+                idx(y + 1) = idx(y): srt(y + 1) = srt(y): var_(y + 1) = var_(y): std(y + 1) = std(y)
+                y = y - 1
+            Else
+                Exit Do
+            End If
+        Loop
+        idx(y + 1) = t: srt(y + 1) = tS: var_(y + 1) = tV: std(y + 1) = tD
+    Next x
+
+    ws.Range("A3").Value = Tr("Tarih aral{i}{g}{i}nda giri{s}i olan seri + op + tezgah: ") & m & _
+        Tr("  {x}  standart {u}st{u}nde: ") & nUst & Tr("  {x}  standart alt{i}nda / e{s}it: ") & nAlt & _
+        Tr("  {x}  standart yok: ") & nYok & Tr("  {x}  Standart listesi: STANDART S{U}RE sayfas{i} (") & ns & Tr(" kay{i}t)")
+    ws.Range("A3").Font.Size = 9
+    Const SK_HEAD As Long = 5
+    Dim hd As Variant, wd As Variant, c As Long
+    hd = Array(Tr("PAR{C}A"), "SER" & ChrW(304) & " NO", "OP", "TEZGAH", Tr("OPERAT{O}R(LER)"), Tr("{I}LK G{I}R{I}{S}"), _
+               Tr("SON G{I}R{I}{S}"), Tr("TOPLAM MAK{I}NA S{U}RES{I} (t{u}m g{u}nler)"), "STANDART", _
+               Tr("FARK (toplam {-} standart)"), "DURUM", Tr("B{I}TT{I} (X)"))
+    wd = Array(14, 14, 7, 10, 34, 11, 11, 13, 10, 12, 18, 9)
+    ws.Rows(SK_HEAD).Clear
+    ws.Cells(SK_HEAD, 1).Resize(1, 12).Value = hd
+    BaslikBoya ws.Cells(SK_HEAD, 1).Resize(1, 12)
+    ws.Rows(SK_HEAD).RowHeight = 32
+    For c = 1 To 12
+        ws.Columns(c).ColumnWidth = wd(c - 1)
+    Next c
+    If m = 0 Then Exit Sub
+    Dim out() As Variant, r As Long
+    ReDim out(1 To m, 1 To 12)
+    For r = 1 To m
+        k = idx(r)
+        out(r, 1) = kPr(k)
+        out(r, 2) = kSr(k)
+        out(r, 3) = kOp(k)
+        out(r, 4) = kWc(k)
+        out(r, 5) = Replace(kKisi(k), "|", ", ")
+        out(r, 6) = CDate(kIlk(k))
+        out(r, 7) = CDate(kSon(k))
+        out(r, 8) = Yuv(kTot(k))
+        If var_(r) Then
+            out(r, 9) = std(r)
+            out(r, 10) = Yuv(kTot(k) - std(r))
+            If kTot(k) > std(r) + EPS Then
+                out(r, 11) = Tr("STANDART {U}ST{U}NDE")
+            ElseIf Abs(kTot(k) - std(r)) <= EPS Then
+                out(r, 11) = "STANDARTTA"
+            Else
+                out(r, 11) = Tr("STANDART ALTINDA")
+            End If
+        Else
+            out(r, 11) = "STANDART YOK"
+        End If
+        If kX(k) Then out(r, 12) = "X"
+    Next r
+    Dim rg As Range
+    Set rg = ws.Cells(SK_HEAD + 1, 1).Resize(m, 12)
+    rg.NumberFormat = "General"
+    rg.Columns(2).NumberFormat = "@"
+    rg.Value = out
+    rg.Font.Name = "Calibri"
+    rg.Font.Size = 10
+    rg.Borders.LineStyle = xlContinuous
+    rg.Borders.Color = RGB(191, 191, 191)
+    rg.HorizontalAlignment = xlCenter
+    rg.Columns(1).HorizontalAlignment = xlLeft
+    rg.Columns(5).HorizontalAlignment = xlLeft
+    rg.Columns(6).NumberFormat = "dd.mm.yyyy"
+    rg.Columns(7).NumberFormat = "dd.mm.yyyy"
+    rg.Columns(8).NumberFormat = "0.0#"
+    rg.Columns(8).Font.Bold = True
+    rg.Columns(9).NumberFormat = "0.0#"
+    rg.Columns(10).NumberFormat = "+0.0#;-0.0#;0"
+    rg.Columns(11).Font.Bold = True
+    For r = 1 To m
+        Select Case out(r, 11)
+            Case Tr("STANDART {U}ST{U}NDE")
+                rg.Cells(r, 11).Interior.Color = RGB(255, 199, 206)
+                rg.Cells(r, 11).Font.Color = RGB(156, 0, 6)
+                rg.Cells(r, 10).Font.Color = RGB(156, 0, 6)
+            Case "STANDART YOK"
+                rg.Cells(r, 11).Font.Color = RGB(128, 128, 128)
+                rg.Cells(r, 11).Font.Bold = False
+            Case Else
+                rg.Cells(r, 11).Interior.Color = RGB(198, 239, 206)
+                rg.Cells(r, 11).Font.Color = RGB(0, 97, 0)
+        End Select
+    Next r
+End Sub
+
+' STANDART SURE ve STANDART KONTROL sayfalarinin ust kismi
+Private Sub StandartSayfaKur(wsS As Worksheet, wsK As Worksheet)
+    wsS.Range("A1:C1").Value = Array(Tr("PAR{C}A (E s{u}tunu)"), "OPERASYON (G)", Tr("STANDART S{U}RE (saat)"))
+    BaslikBoya wsS.Range("A1:C1")
+    wsS.Rows(1).RowHeight = 30
+    wsS.Columns("A").ColumnWidth = 22
+    wsS.Columns("B").ColumnWidth = 14
+    wsS.Columns("C").ColumnWidth = 14
+    wsS.Columns("D").ColumnWidth = 3
+    With wsS.Range("E1")
+        .Value = Tr("Her sat{i}r bir par{c}a + operasyon.  Par{c}a E s{u}tunundaki yaz{i}yla e{s}le{s}ir; veride E bo{s}sa ayn{i} seri no'lu " & _
+            "(F) ba{s}ka sat{i}rdaki par{c}a al{i}n{i}r.  Bo{s} par{c}a h{u}cresi {u}stteki par{c}ay{i} tekrar eder.  Ayn{i} par{c}a + op " & _
+            "iki kez yaz{i}l{i}rsa alttaki ge{c}er.  Sonu{c}: STANDART KONTROL sayfas{i} (HESAPLA).")
+        .Font.Italic = True
+        .Font.Size = 9
+        .Font.Color = RGB(128, 128, 128)
+    End With
+    wsS.Range("A2:C2000").Interior.Color = RGB(255, 242, 204)
+    wsS.Range("C2:C2000").NumberFormat = "0.0#"
+    wsK.Range("A1").Value = Tr("STANDART KONTROL  {x}  seri + op toplam makina s{u}resi / standart (bilgi, puan{i} etkilemez)")
+    wsK.Range("A1").Font.Size = 16
+    wsK.Range("A1").Font.Bold = True
+    wsK.Range("A1").Font.Color = RGB(31, 56, 100)
+    wsK.Rows(1).RowHeight = 30
+    Dugme wsK, wsK.Range("J1"), "Hesapla", "HESAPLA", 90, True
+End Sub
+
 ' ================================================================ sayfalar
 
 Private Function AnalizSayfasi() As Worksheet
@@ -1631,7 +1925,7 @@ Private Function BaslikSatiri(v As Variant) As Long
         say = 0: gor = "|"
         For c = 1 To UBound(v, 2)
             t = AlanTuru(Metin(v(r, c)))
-            If Len(t) > 0 And t <> "desc" And t <> "son" And t <> "ent" And t <> "time" Then
+            If Len(t) > 0 And t <> "desc" And t <> "son" And t <> "ent" And t <> "time" And t <> "part" And t <> "ser" And t <> "op" Then
                 If InStr(1, gor, "|" & t & "|") = 0 Then
                     say = say + 1
                     gor = gor & t & "|"
@@ -1671,6 +1965,12 @@ Private Function AlanTuru(ByVal h As String) As String
         AlanTuru = "ent"
     ElseIf n = "time" Or n = "saat" Or n = "entrytime" Then
         AlanTuru = "time"
+    ElseIf Bas(n, "material") Or Bas(n, "malzeme") Or Bas(n, "parcano") Then
+        AlanTuru = "part"
+    ElseIf n = "order" Or Bas(n, "serino") Or n = "seri" Then
+        AlanTuru = "ser"
+    ElseIf Bas(n, "opac") Or n = "op" Or n = "opno" Or Bas(n, "operasyonno") Then
+        AlanTuru = "op"
     End If
 End Function
 

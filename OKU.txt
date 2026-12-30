@@ -1,4 +1,4 @@
-SURE ANALIZI 2.3.0  (Excel + makro kodu)   created by EYALTIRIKLI
+SURE ANALIZI 2.4.0  (Excel + makro kodu)   created by EYALTIRIKLI
 =================================================================
 
 KURULUM (bir kere)
@@ -14,6 +14,8 @@ KURULUM (bir kere)
        TEZGAH PUAN  tezgah: gunluk toplam + teorik kapasite kullanimi
        VERI     SAP ciktisi
        GRUPLAR  tezgah gruplari (LIECHTI, MAKINO)
+       STANDART SURE     parca + operasyon standart sureleri (siz girersiniz)
+       STANDART KONTROL  seri + op toplam makina suresi / standart
      Dugmelere makro atamaniz gerekmez, Kurulum atar.  Dugme silinirse
      Kurulum'u tekrar calistirin: veri, grup ve secimler silinmez.
      (Isterseniz kendi dugmenize de atayabilirsiniz: makro adlari
@@ -123,6 +125,25 @@ TEZGAH PUAN - TEORIK KAPASITE
   KULLANIM %      = toplam saat / teorik kapasite
   En altta TOPLAM satiri: gorunen tum tezgahlar (secilen grup) birlikte.
 
+STANDART SURE (liste) ve STANDART KONTROL (sonuc) - 2.4.0
+  STANDART SURE sayfasi, 2. satirdan:
+      PARCA (E sutunu) | OPERASYON (G) | STANDART SURE (saat)
+      2639M17G02       | 10            | 6
+                       | 20            | 4      <- bos parca = ustteki
+  Parca E sutunundaki yaziyla eslesir (buyuk/kucuk harf fark etmez);
+  veride E bossa ayni seri no'lu (F) baska satirdaki parca alinir.
+  Operasyon 10 = 0010.  Ayni parca + op iki kez yazilirsa alttaki gecer.
+  STANDART KONTROL sayfasi (HESAPLA ile):
+    Her SERI + OP + TEZGAH bir satir; tarih araliginda girisi olanlar
+    gosterilir, ama TOPLAM MAKINA SURESI o seri + op'a girilen TUM
+    gunlerin toplamidir.  Grup secimi uygulanir.
+    Sutunlar: PARCA | SERI NO | OP | TEZGAH | OPERATOR(LER) | ILK / SON
+    GIRIS | TOPLAM | STANDART | FARK (toplam - standart) | DURUM |
+    BITTI (X)
+    DURUM: STANDART USTUNDE (kirmizi) / ALTINDA ya da STANDARTTA
+    (yesil) / STANDART YOK (listede yok).  Ustundekiler en ustte, fark
+    buyukten kucuge.  Yalniz bilgi: puani etkilemez.
+
 ESKI SURUMDEN GECIS
   Modulun icini silip yeni MAKRO_KODU.txt'yi yapistirin, HESAPLA'ya
   basin.  2.0.x'ten: TEZGAH PUAN sayfasi eklenir, PUAN yeni duzene gecer
@@ -130,6 +151,7 @@ ESKI SURUMDEN GECIS
   Makina'ya sabitlenir, PUAN operator kuraliyla hesaplanir; araliklar
   kalir.  2.2.0'dan: PUAN tablosuna ALT PUAN / UST PUAN eklenir
   (1. aralik 40 -> 100, digerleri 100 -> 100 ile baslar).
+  2.3.0'dan: STANDART SURE ve STANDART KONTROL sayfalari eklenir.
   Veri, gruplar ve secimler kalir.
 
 GRUPLAR
