@@ -1,4 +1,4 @@
-SURE ANALIZI 2.2.0  (Excel + makro kodu)   created by EYALTIRIKLI
+SURE ANALIZI 2.3.0  (Excel + makro kodu)   created by EYALTIRIKLI
 =================================================================
 
 KURULUM (bir kere)
@@ -60,6 +60,30 @@ ESIK ARALIKLARI (PUAN ve TEZGAH PUAN, her sayfada ayri)
   arasinda bosluk varsa ARADA.  Renk (ORAN, KULLANIM %): %0 kirmizi,
   %50 sari, %100 yesil.  Degistirince HESAPLA.
 
+PUAN - OPERATOR PUANI 0-100 (2.3.0)
+  PUAN sayfasinin aralik tablosunda iki yesil sutun daha var:
+      ARALIK | ALT | UST | ALT PUAN | UST PUAN
+        1    | 7,5 | 8   |   40     |   100
+        2    | 8   | 10  |  100     |   100
+  Gunluk deger x = tam tezgah basina saat
+      = (gunluk toplam - bekleyen tezgah suresi) / tam tezgah sayisi
+      (tek tezgahli gunde x = o gunun makina suresi)
+  Gunluk puan:
+    - aralik icinde ALT PUAN -> UST PUAN dogrusal:
+        7,5 = 40   7,6 = 52   7,7 = 64   7,8 = 76   8 = 100
+    - 1. alt sinirin altinda: 0 saat = 0 puan, alt sinir = ALT PUAN
+      arasi dogrusal (7,5 = 40 ise 6 saat = 32)
+    - araliklar arasinda bosluk varsa: dogrusal gecis
+    - son araligin ustu: son UST PUAN; puan hicbir zaman 100'u gecmez
+  OPERATOR PUANI = puana giren gunlerin gunluk puanlarinin ortalamasi
+  (bekleme gunleri puana girmez).  Ornekler (50 gun):
+      hepsi 8 saat -> 100       hepsi 7,5 -> 40
+      30 x 7,5 + 20 x 7,6 -> 44,8
+      30 x 7,5 + 10 x 7,6 + 10 x 7,7 -> 47,2
+  Dikkat: 1. aralik 7,51'den baslarsa 7,5 alt sinirin altinda kalir
+  (puan 39,9).  7,5 = 40 istiyorsaniz 1. alt siniri 7,5 yazin.
+  PUAN sutunu ad soyadin hemen yaninda; siralama PUAN'a gore.
+
 PUAN - OPERATOR PUANI (makina suresi)
   Her operator, her gun:
     TEZGAH SAYISI = o gun makina suresi girdigi farkli tezgah sayisi
@@ -104,7 +128,9 @@ ESKI SURUMDEN GECIS
   basin.  2.0.x'ten: TEZGAH PUAN sayfasi eklenir, PUAN yeni duzene gecer
   (araliklar 7,51-8 ve 8-10 ile baslar).  2.1.0'dan: Sure secimi
   Makina'ya sabitlenir, PUAN operator kuraliyla hesaplanir; araliklar
-  kalir.  Veri, gruplar ve secimler kalir.
+  kalir.  2.2.0'dan: PUAN tablosuna ALT PUAN / UST PUAN eklenir
+  (1. aralik 40 -> 100, digerleri 100 -> 100 ile baslar).
+  Veri, gruplar ve secimler kalir.
 
 GRUPLAR
   1. satir grup adi (A'dan H'ye, arada bos sutun olmasin), altina

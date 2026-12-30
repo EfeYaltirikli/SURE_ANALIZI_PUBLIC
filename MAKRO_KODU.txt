@@ -1,6 +1,6 @@
 Option Explicit
 
-' SURE ANALIZI 2.2.0 (makrolu Excel)   created by EYALTIRIKLI
+' SURE ANALIZI 2.3.0 (makrolu Excel)   created by EYALTIRIKLI
 ' VERI sayfasindaki SAP ciktisini okur:
 '   C Kyt tarihi   J Work ctr   O Makina suresi   T Toplam iscilik (setup dahil)
 '   AB Yaka no     AC Calisan ismi                  (K Short desc: tezgah tanimi)
@@ -11,7 +11,7 @@ Option Explicit
 '   (her sayfanin kendi aralik tablosu, en cok 5; alt sinir dahil, ust haric, son aralikta ust dahil).
 ' Kod yalniz ASCII; Turkce harfler Tr() ile yazilir.
 
-Private Const SURUM As String = "2.2.0"
+Private Const SURUM As String = "2.3.0"
 Private Const BASLIK As String = "SURE ANALIZI"
 Private Const HEAD_ROW As Long = 11      ' ANALIZ tablo basligi
 Private Const P_HEAD As Long = 14        ' PUAN / TEZGAH PUAN tablo basligi
@@ -33,6 +33,9 @@ Private Const C_TIME As Long = 26     ' Z  Time
 Private Const C_SON As Long = 34      ' AH X = is bitti (son onay)
 
 Public VeriDegisti As Boolean
+
+' aralik puanlari (PUAN sayfasi D/E), AraliklariOku doldurur, araliklarla ayni sirada
+Private mPa() As Double, mPb() As Double, mPuanVar As Boolean
 
 ' ================================================================ dugmeler
 
@@ -302,14 +305,21 @@ Private Sub PuanSayfaKur(ws As Worksheet, ByVal baslikYazi As String, ByVal kisi
         .Font.Bold = True
         .NumberFormat = "0.0#"
     End With
-    With ws.Cells(B_ROW + 1, 4)
+    Dim hc As Long
+    If kisi Then
+        PuanTablosu ws
+        hc = 7
+    Else
+        hc = 4
+    End If
+    With ws.Cells(B_ROW + 1, hc)
         .Value = Tr("Saat aral{i}klar{i} (en {c}ok 5, bo{s} sat{i}r atlan{i}r).  Alt s{i}n{i}r dahil, {u}st s{i}n{i}r " & _
             "hari{c}; son aral{i}kta {u}st de dahil.  {O}rnek 7,51 {-} 8 ve 8 {-} 10: tam 8 saat 2. aral{i}kta.")
         .Font.Italic = True
         .Font.Size = 9
         .Font.Color = RGB(128, 128, 128)
     End With
-    With ws.Cells(B_ROW + 2, 4)
+    With ws.Cells(B_ROW + 2, hc)
         If kisi Then
             .Value = Tr("De{g}i{s}tirince HESAPLA.  Ki{s}i ba{s}{i}na, makina s{u}resi: o g{u}nk{u} toplam, aral{i}k s{i}n{i}r{i} {x} tezgah say{i}s{i} ile kar{s}{i}la{s}t{i}r{i}l{i}r.")
         Else
@@ -354,6 +364,35 @@ Private Sub PuanSayfaKur(ws As Worksheet, ByVal baslikYazi As String, ByVal kisi
     AraliklariOku ws, lo, hi, nb, uy
     i = PuanBaslik(ws, lo, hi, nb, kisi)
     Dugme ws, ws.Range("E1"), "Hesapla", "HESAPLA", 90, True
+End Sub
+
+' PUAN aralik tablosunun puan sutunlari (D ALT PUAN, E UST PUAN); yoksa kurulur (eski metinler silinir)
+Private Sub PuanTablosu(ws As Worksheet)
+    Dim r As Long
+    If Norm(ws.Cells(B_ROW, 4).Value) <> "altpuan" Then
+        ws.Range(ws.Cells(B_ROW, 4), ws.Cells(B_ROW + MAX_BAND, 6)).Clear
+        For r = 1 To MAX_BAND
+            If Len(Metin(ws.Cells(B_ROW + r, 2).Value)) > 0 Then
+                If r = 1 Then
+                    ws.Cells(B_ROW + r, 4).Value = 40
+                    ws.Cells(B_ROW + r, 5).Value = 100
+                Else
+                    ws.Cells(B_ROW + r, 4).Value = 100
+                    ws.Cells(B_ROW + r, 5).Value = 100
+                End If
+            End If
+        Next r
+    End If
+    ws.Cells(B_ROW, 4).Resize(1, 2).Value = Array("ALT PUAN", Tr("{U}ST PUAN"))
+    BaslikBoya ws.Cells(B_ROW, 4).Resize(1, 2)
+    With ws.Cells(B_ROW + 1, 4).Resize(MAX_BAND, 2)
+        .Interior.Color = RGB(226, 239, 218)
+        .Font.Bold = True
+        .NumberFormat = "0.#"
+        .HorizontalAlignment = xlCenter
+        .Borders.LineStyle = xlContinuous
+        .Borders.Color = RGB(191, 191, 191)
+    End With
 End Sub
 
 Private Function Array2(ByVal a As Double, ByVal b As Double, ByVal c As Double, ByVal d As Double) As Variant
@@ -616,18 +655,22 @@ Private Sub SabitYazilar(wa As Worksheet, wp As Worksheet)
         wa.Range("B4").Interior.Color = RGB(242, 242, 242)
         wa.Range("C4").Value = Tr("Sabit: makina s{u}resi (O s{u}tunu)")
     End If
-    wp.Range("D5").Value = Tr("De{g}i{s}tirince HESAPLA.  Ki{s}i ba{s}{i}na, makina s{u}resi: o g{u}nk{u} toplam, aral{i}k s{i}n{i}r{i} {x} tezgah say{i}s{i} ile kar{s}{i}la{s}t{i}r{i}l{i}r.")
-    wp.Range("D6").Value = Tr("BEKLEYEN tezgah: o g{u}n X'li giri{s} yap{i}lm{i}{s}, X'li giri{s}ten sonra o tezgaha kimse giri{s} yapmam{i}{s} ve s{u}resi 1. alt s{i}n{i}r{i}n alt{i}nda " & _
+    PuanTablosu wp
+    wp.Range("G8").Value = Tr("PUAN: her g{u}n tam tezgah ba{s}{i}na saat = (toplam {-} bekleyen tezgah s{u}resi) / tam tezgah; aral{i}k i{c}inde ALT PUAN " & ChrW(8594) & _
+        " {U}ST PUAN do{g}rusal (7,5 = 40, 8 = 100 ise 7,6 = 52).  1. alt s{i}n{i}r{i}n alt{i}nda 0 saatten do{g}rusal; son aral{i}k {u}st{u} son puan; en {c}ok 100.  " & _
+        "Operat{o}r PUANI = puana giren g{u}nlerin ortalamas{i}.")
+    wp.Range("G5").Value = Tr("De{g}i{s}tirince HESAPLA.  Ki{s}i ba{s}{i}na, makina s{u}resi: o g{u}nk{u} toplam, aral{i}k s{i}n{i}r{i} {x} tezgah say{i}s{i} ile kar{s}{i}la{s}t{i}r{i}l{i}r.")
+    wp.Range("G6").Value = Tr("BEKLEYEN tezgah: o g{u}n X'li giri{s} yap{i}lm{i}{s}, X'li giri{s}ten sonra o tezgaha kimse giri{s} yapmam{i}{s} ve s{u}resi 1. alt s{i}n{i}r{i}n alt{i}nda " & _
         "(par{c}a bitti, ba{g}lanacak par{c}a yok).  Bekleyen tezgah e{s}i{g}e tam tezgah olarak de{g}il, yaln{i}z girilen s{u}resiyle eklenir.")
-    wp.Range("D7").Value = Tr("{O}rnek: s{i}n{i}r 7,5; 2 tezgah, biri devam ediyor, di{g}eri X ile 5 saatte bitti ve bekledi " & ChrW(8594) & _
+    wp.Range("G7").Value = Tr("{O}rnek: s{i}n{i}r 7,5; 2 tezgah, biri devam ediyor, di{g}eri X ile 5 saatte bitti ve bekledi " & ChrW(8594) & _
         " e{s}ik 7,5 + 5 = 12,5; o g{u}nk{u} toplam bununla kar{s}{i}la{s}t{i}r{i}l{i}r.  T{u}m tezgahlar bekleyen g{u}n puana girmez (BEKLEME G{U}N{U}).")
-    With wp.Range("D5:D7")
+    With wp.Range("G4:G8")
         .Font.Italic = True
         .Font.Size = 9
         .Font.Color = RGB(128, 128, 128)
     End With
-    wp.Range("A12").Value = Tr("% = o s{u}tunun g{u}n say{i}s{i} / PUANA G{I}REN G{U}N.  ORAN = (1. aral{i}k alt s{i}n{i}r{i} {x} tezgah) ve {u}st{u} g{u}n / puana giren g{u}n " & _
-        "(s{i}ralama buna g{o}re).  ZAMAN G{I}R{I}LEN G{U}N = makina s{u}resi > 0 olan g{u}n = puana giren + bekleme g{u}n{u}.")
+    wp.Range("A12").Value = Tr("S{i}ralama PUAN'a g{o}re.  % = o s{u}tunun g{u}n say{i}s{i} / PUANA G{I}REN G{U}N.  ORAN = (1. aral{i}k alt s{i}n{i}r{i} {x} tezgah) ve {u}st{u} g{u}n / puana giren g{u}n.  " & _
+        "ZAMAN G{I}R{I}LEN G{U}N = makina s{u}resi > 0 olan g{u}n = puana giren + bekleme g{u}n{u}.")
     On Error GoTo 0
 End Sub
 
@@ -974,9 +1017,9 @@ Private Sub OperatorPuanYaz(ws As Worksheet, rP() As Long, rW() As Long, rD() As
     Next i
 
     ' 3) kisi-gun: toplam, tam / bekleyen tezgah, aralik esikleri
-    Dim cQ As New Collection, qP() As Long, qT() As Double, qFull() As Long, qWait() As Long
+    Dim cQ As New Collection, qP() As Long, qT() As Double, qFull() As Long, qWait() As Long, qWH() As Double
     Dim qLo() As Double, qHi() As Double, nq As Long, bekle As Boolean, lim As Double
-    ReDim qP(1 To nk): ReDim qT(1 To nk): ReDim qFull(1 To nk): ReDim qWait(1 To nk)
+    ReDim qP(1 To nk): ReDim qT(1 To nk): ReDim qFull(1 To nk): ReDim qWait(1 To nk): ReDim qWH(1 To nk)
     ReDim qLo(1 To nk, 1 To MAX_BAND): ReDim qHi(1 To nk, 1 To MAX_BAND)
     If nb > 0 Then lim = lo(1)
     For k = 1 To nk
@@ -1000,7 +1043,12 @@ Private Sub OperatorPuanYaz(ws As Worksheet, rP() As Long, rW() As Long, rD() As
                     End If
                 End If
             End If
-            If bekle Then qWait(q) = qWait(q) + 1 Else qFull(q) = qFull(q) + 1
+            If bekle Then
+                qWait(q) = qWait(q) + 1
+                qWH(q) = qWH(q) + kH(k)
+            Else
+                qFull(q) = qFull(q) + 1
+            End If
             For b = 1 To nb
                 If bekle Then
                     qLo(q, b) = qLo(q, b) + kH(k)
@@ -1016,6 +1064,8 @@ Private Sub OperatorPuanYaz(ws As Worksheet, rP() As Long, rW() As Long, rD() As
     ' 4) kisi
     Dim gZ() As Long, gS() As Long, gB() As Long, gM() As Long, gW() As Long, gE() As Long
     Dim tot() As Double, oran() As Double, cnt() As Long, dLo() As Double, dHi() As Double
+    Dim gP() As Double, sk() As Double
+    ReDim gP(1 To np): ReDim sk(1 To np)
     ReDim gZ(1 To np): ReDim gS(1 To np): ReDim gB(1 To np): ReDim gM(1 To np): ReDim gW(1 To np)
     ReDim gE(1 To np): ReDim tot(1 To np): ReDim oran(1 To np): ReDim cnt(1 To np, 0 To nb + 2)
     ReDim dLo(1 To MAX_BAND): ReDim dHi(1 To MAX_BAND)
@@ -1036,12 +1086,15 @@ Private Sub OperatorPuanYaz(ws As Worksheet, rP() As Long, rW() As Long, rD() As
                 Next b
                 k = Sinif(qT(q), dLo, dHi, nb)
                 cnt(p, k) = cnt(p, k) + 1
+                ' puan: tam tezgah basina saat = (toplam - bekleyen tezgah suresi) / tam tezgah
+                If mPuanVar Then gP(p) = gP(p) + GunPuani((qT(q) - qWH(q)) / qFull(q), lo, hi, nb)
             End If
         End If
     Next q
     For p = 1 To np
         gE(p) = gS(p) - cnt(p, 0)
         If gS(p) > 0 And nb > 0 Then oran(p) = gE(p) / gS(p)
+        If mPuanVar And gS(p) > 0 Then sk(p) = gP(p) / gS(p) Else sk(p) = -1
     Next p
 
     ' sira
@@ -1054,7 +1107,7 @@ Private Sub OperatorPuanYaz(ws As Worksheet, rP() As Long, rW() As Long, rD() As
         t = ord(i)
         y = i - 1
         Do While y >= 1
-            If PuanOnce(oran(t), gE(t), tot(t), oran(ord(y)), gE(ord(y)), tot(ord(y))) Then
+            If PuanOnce2(sk(t), oran(t), gE(t), tot(t), sk(ord(y)), oran(ord(y)), gE(ord(y)), tot(ord(y))) Then
                 ord(y + 1) = ord(y)
                 y = y - 1
             Else
@@ -1073,12 +1126,13 @@ Private Sub OperatorPuanYaz(ws As Worksheet, rP() As Long, rW() As Long, rD() As
         out(r, 1) = r
         out(r, 2) = pYaka(p)
         out(r, 3) = pAd(p)
-        out(r, 4) = gZ(p)
-        out(r, 5) = gS(p)
-        out(r, 6) = gB(p)
-        If gS(p) > 0 Then out(r, 7) = Round(gM(p) / gS(p), 2)
-        out(r, 8) = gW(p)
-        c = 9
+        If sk(p) >= 0 Then out(r, 4) = Round(sk(p), 1)
+        out(r, 5) = gZ(p)
+        out(r, 6) = gS(p)
+        out(r, 7) = gB(p)
+        If gS(p) > 0 Then out(r, 8) = Round(gM(p) / gS(p), 2)
+        out(r, 9) = gW(p)
+        c = 10
         If nb > 0 Then
             For g = 0 To UBound(siralar)
                 out(r, c) = cnt(p, siralar(g))
@@ -1102,11 +1156,17 @@ Private Sub OperatorPuanYaz(ws As Worksheet, rP() As Long, rW() As Long, rD() As
     rg.HorizontalAlignment = xlCenter
     rg.Columns(2).HorizontalAlignment = xlLeft
     rg.Columns(3).HorizontalAlignment = xlLeft
-    rg.Columns(4).Font.Bold = True
+    With rg.Columns(4)
+        .NumberFormat = "0.0"
+        .Font.Bold = True
+        .Font.Size = 11
+    End With
+    RenkSkalasi rg.Columns(4), 100
     rg.Columns(5).Font.Bold = True
-    rg.Columns(7).NumberFormat = "0.0#"
-    ws.Range(ws.Cells(P_HEAD + 1, 6), ws.Cells(P_HEAD + np, 8)).Interior.Color = RGB(242, 242, 242)
-    c = 9
+    rg.Columns(6).Font.Bold = True
+    rg.Columns(8).NumberFormat = "0.0#"
+    ws.Range(ws.Cells(P_HEAD + 1, 7), ws.Cells(P_HEAD + np, 9)).Interior.Color = RGB(242, 242, 242)
+    c = 10
     If nb > 0 Then
         For g = 0 To UBound(siralar)
             rg.Columns(c).Font.Bold = True
@@ -1127,7 +1187,7 @@ Private Sub OperatorPuanYaz(ws As Worksheet, rP() As Long, rW() As Long, rD() As
     rg.Columns(c + 1).NumberFormat = "0.0#"
 End Sub
 
-Private Sub RenkSkalasi(rg As Range)
+Private Sub RenkSkalasi(rg As Range, Optional ByVal ust As Double = 1)
     Dim cs As Object
     On Error Resume Next
     Set cs = rg.FormatConditions.AddColorScale(3)
@@ -1138,16 +1198,26 @@ Private Sub RenkSkalasi(rg As Range)
     End With
     With cs.ColorScaleCriteria(2)
         .Type = xlConditionValueNumber
-        .Value = 0.5
+        .Value = ust / 2
         .FormatColor.Color = RGB(255, 235, 132)
     End With
     With cs.ColorScaleCriteria(3)
         .Type = xlConditionValueNumber
-        .Value = 1
+        .Value = ust
         .FormatColor.Color = RGB(99, 190, 123)
     End With
     On Error GoTo 0
 End Sub
+
+' siralama: puan, oran, esik ustu gun, toplam (buyukten kucuge)
+Private Function PuanOnce2(ByVal s1 As Double, ByVal o1 As Double, ByVal e1 As Long, ByVal t1 As Double, _
+                           ByVal s2 As Double, ByVal o2 As Double, ByVal e2 As Long, ByVal t2 As Double) As Boolean
+    If Abs(s1 - s2) > EPS Then
+        PuanOnce2 = (s1 > s2)
+    Else
+        PuanOnce2 = PuanOnce(o1, e1, t1, o2, e2, t2)
+    End If
+End Function
 
 ' giris zamani: Entered (Y) tarihi + Time (Z) saati; okunamazsa Kyt tarihi + satir sirasi
 Private Function Damga(v As Variant, ByVal i As Long, ByVal cE As Long, ByVal cZ As Long, ByVal gun As Long) As Double
@@ -1228,8 +1298,13 @@ End Function
 ' aralik tablosu (B_ROW+1 .. B_ROW+MAX_BAND, B = alt, C = ust); alta gore sirali
 Private Sub AraliklariOku(ws As Worksheet, lo() As Double, hi() As Double, nb As Long, uy As String)
     Dim r As Long, a As Double, b As Double, va As Variant, vb As Variant, i As Long, j As Long
+    Dim pa As Double, pb As Double, puanTablo As Boolean
     ReDim lo(1 To MAX_BAND)
     ReDim hi(1 To MAX_BAND)
+    ReDim mPa(1 To MAX_BAND)
+    ReDim mPb(1 To MAX_BAND)
+    puanTablo = (Norm(ws.Cells(B_ROW, 4).Value) = "altpuan")
+    mPuanVar = puanTablo
     nb = 0
     uy = ""
     For r = 1 To MAX_BAND
@@ -1240,26 +1315,75 @@ Private Sub AraliklariOku(ws As Worksheet, lo() As Double, hi() As Double, nb As
                 nb = nb + 1
                 lo(nb) = a
                 hi(nb) = b
+                If puanTablo Then
+                    If Sayi(ws.Cells(B_ROW + r, 4).Value, pa) And Sayi(ws.Cells(B_ROW + r, 5).Value, pb) Then
+                        mPa(nb) = pa
+                        mPb(nb) = pb
+                    Else
+                        mPuanVar = False
+                        uy = uy & Tr(" {x} D{I}KKAT: ") & r & Tr(". aral{i}{g}{i}n ALT / {U}ST PUANI yok, PUAN hesaplanmad{i}")
+                    End If
+                End If
             Else
                 uy = uy & Tr(" {x} D{I}KKAT: ") & r & Tr(". aral{i}k okunamad{i} (alt ve {u}st say{i}, alt < {u}st olmal{i})")
             End If
         End If
     Next r
     For i = 2 To nb
-        a = lo(i): b = hi(i)
+        a = lo(i): b = hi(i): pa = mPa(i): pb = mPb(i)
         j = i - 1
         Do While j >= 1
             If lo(j) > a Then
-                lo(j + 1) = lo(j): hi(j + 1) = hi(j)
+                lo(j + 1) = lo(j): hi(j + 1) = hi(j): mPa(j + 1) = mPa(j): mPb(j + 1) = mPb(j)
                 j = j - 1
             Else
                 Exit Do
             End If
         Loop
-        lo(j + 1) = a: hi(j + 1) = b
+        lo(j + 1) = a: hi(j + 1) = b: mPa(j + 1) = pa: mPb(j + 1) = pb
     Next i
+    If nb = 0 Then mPuanVar = False
     If nb = 0 Then uy = uy & Tr(" {x} E{s}ik aral{i}{g}{i} yok: tabloya en az bir aral{i}k yaz{i}n")
 End Sub
+
+' gunluk puan (0-100): x = tam tezgah basina saat.  Aralik icinde ALT PUAN -> UST PUAN dogrusal;
+' 1. alt sinirin altinda 0 saat = 0 -> 1. ALT PUAN dogrusal; araliklar arasi boslukta dogrusal;
+' son araligin ustunde son UST PUAN.  100'u gecmez.
+Private Function GunPuani(ByVal x As Double, lo() As Double, hi() As Double, ByVal nb As Long) As Double
+    Dim b As Long, v As Double, bulundu As Boolean
+    If x <= EPS Or nb = 0 Then Exit Function
+    If x < lo(1) - EPS Then
+        If lo(1) > EPS Then v = mPa(1) * x / lo(1) Else v = mPa(1)
+        bulundu = True
+    Else
+        For b = 1 To nb
+            If x >= lo(b) - EPS Then
+                If x < hi(b) - EPS Or (b = nb And x <= hi(b) + EPS) Then
+                    v = mPa(b) + (mPb(b) - mPa(b)) * Kirp((x - lo(b)) / (hi(b) - lo(b)))
+                    bulundu = True
+                    Exit For
+                End If
+            End If
+            If b < nb Then
+                If x >= hi(b) - EPS And x < lo(b + 1) - EPS Then
+                    v = mPb(b) + (mPa(b + 1) - mPb(b)) * Kirp((x - hi(b)) / (lo(b + 1) - hi(b)))
+                    bulundu = True
+                    Exit For
+                End If
+            End If
+        Next b
+    End If
+    If Not bulundu Then v = mPb(nb)
+    If v > 100 Then v = 100
+    If v < 0 Then v = 0
+    GunPuani = v
+End Function
+
+Private Function Kirp(ByVal t As Double) As Double
+    If t < 0 Then t = 0
+    If t > 1 Then t = 1
+    Kirp = t
+End Function
 
 ' baslik satiri; sutun sayisini dondurur
 Private Function PuanBaslik(ws As Worksheet, lo() As Double, hi() As Double, ByVal nb As Long, _
@@ -1273,6 +1397,7 @@ Private Function PuanBaslik(ws As Worksheet, lo() As Double, hi() As Double, ByV
     If kisi Then
         BaslikEkle h, w, n, "YAKA NO", 12
         BaslikEkle h, w, n, "AD SOYAD", 28
+        BaslikEkle h, w, n, "PUAN" & vbLf & Tr("(0 {-} 100)"), 10
     Else
         BaslikEkle h, w, n, Tr("TEZGAH (WORK CTR)"), 16
         BaslikEkle h, w, n, "TANIM", 34
